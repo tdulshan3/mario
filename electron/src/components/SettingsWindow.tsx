@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Button,
   Column,
@@ -24,20 +24,17 @@ import {
 import type {
   AuthUser,
   CanvasWidth,
-  DiscoveredEndpoint,
-  LlmEffort,
-  LlmProviderConfig,
-  LlmProviderKind,
   MarioThemeMode,
+  McpServerConfig,
+  McpServerStatus,
   SettingsState,
 } from '../shared/types';
-import { newClientId } from '../shared/ids';
 
 export type SettingsPane =
   | 'appearance'
   | 'editor'
   | 'voice'
-  | 'ai'
+  | 'mcp'
   | 'sync'
   | 'account'
   | 'about';
@@ -53,7 +50,6 @@ export interface SettingsWindowProps {
   isSyncing: boolean;
   onSyncNow: () => Promise<void>;
   onSignOut: () => Promise<void>;
-  onProvidersChanged: () => void;
 }
 
 export function SettingsWindow({
@@ -67,49 +63,40 @@ export function SettingsWindow({
   isSyncing,
   onSyncNow,
   onSignOut,
-  onProvidersChanged,
 }: SettingsWindowProps) {
   const [pane, setPane] = useState<SettingsPane>(initialPane);
-  const [providers, setProviders] = useState<LlmProviderConfig[]>([]);
-  const [activeId, setActiveId] = useState<string | null>(null);
-  const [webSearchEnabled, setWebSearchEnabled] = useState(true);
-  const [serperConfigured, setSerperConfigured] = useState(false);
-  const [serperDraft, setSerperDraft] = useState('');
-  const [discovered, setDiscovered] = useState<DiscoveredEndpoint[]>([]);
-  const [scanningLocal, setScanningLocal] = useState(false);
-
-  // Add / Edit Provider draft
-  const [editingProviderId, setEditingProviderId] = useState<string | null>(
-    null,
-  );
-  const [draftLabel, setDraftLabel] = useState('LAN Server');
-  const [draftKind, setDraftKind] =
-    useState<LlmProviderKind>('openAiCompatible');
-  const [draftBaseUrl, setDraftBaseUrl] = useState(
-    'http://192.168.1.118:8081/v1',
-  );
-  const [draftModel, setDraftModel] = useState('');
-  const [draftEffort, setDraftEffort] = useState<LlmEffort>('medium');
-  const [draftApiKey, setDraftApiKey] = useState('');
-  const [fetchedModels, setFetchedModels] = useState<string[]>([]);
-  const [fetchingModels, setFetchingModels] = useState(false);
+  const [mcpConfig, setMcpConfig] = useState<McpServerConfig | null>(null);
+  const [mcpStatus, setMcpStatus] = useState<McpServerStatus | null>(null);
+  const [portDraft, setPortDraft] = useState('48120');
+  const [portError, setPortError] = useState<string | null>(null);
+  const [showToken, setShowToken] = useState(false);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [mcpBusy, setMcpBusy] = useState(false);
 
   useEffect(() => {
     setPane(initialPane);
   }, [initialPane, open]);
 
-  const loadAiConfig = async () => {
-    const res = await window.mario.ai.getProviders();
-    setProviders(res.providers);
-    setActiveId(res.activeId);
-    setWebSearchEnabled(res.webSearchEnabled);
-    setSerperConfigured(res.serperKeyConfigured);
-  };
-
   useEffect(() => {
-    if (open) {
-      loadAiConfig();
-    }
+    if (!open) return;
+    let cancelled = false;
+    void Promise.all([
+      window.mario.mcp.getConfig(),
+      window.mario.mcp.getStatus(),
+    ]).then(([cfg, st]) => {
+      if (cancelled) return;
+      setMcpConfig(cfg);
+      setMcpStatus(st);
+      setPortDraft(String(cfg.port));
+      setPortError(null);
+    });
+    const offStatus = window.mario.mcp.onStatusChanged((next) => {
+      setMcpStatus(next);
+    });
+    return () => {
+      cancelled = true;
+      offStatus();
+    };
   }, [open]);
 
   const updateSetting = <K extends keyof SettingsState>(
@@ -119,93 +106,66 @@ export function SettingsWindow({
     onSettingsChange({ ...settings, [key]: val });
   };
 
-  const startNewProvider = (preset?: DiscoveredEndpoint) => {
-    setEditingProviderId('__new__');
-    setDraftLabel(preset?.serverName ?? 'LAN Inference Server');
-    setDraftKind(preset?.kind ?? 'openAiCompatible');
-    setDraftBaseUrl(preset?.baseUrl ?? 'http://192.168.1.118:8081/v1');
-    const modelNames = (preset?.models ?? []).map((m) => m.name);
-    setDraftModel(modelNames[0] ?? '');
-    setFetchedModels(modelNames);
-    setDraftEffort('medium');
-    setDraftApiKey('');
-  };
-
-  const startEditProvider = (p: LlmProviderConfig) => {
-    setEditingProviderId(p.id);
-    setDraftLabel(p.label);
-    setDraftKind(p.kind);
-    setDraftBaseUrl(p.baseUrl);
-    setDraftModel(p.model);
-    setDraftEffort(p.effort);
-    setDraftApiKey('');
-    setFetchedModels(p.model ? [p.model] : []);
-  };
-
-  const handleFetchModels = async () => {
-    setFetchingModels(true);
+  const applyMcpConfig = async (next: McpServerConfig) => {
+    setMcpBusy(true);
     try {
-      const list = await window.mario.ai.listModels({
-        id:
-          editingProviderId && editingProviderId !== '__new__'
-            ? editingProviderId
-            : undefined,
-        kind: draftKind,
-        baseUrl: draftBaseUrl,
-        apiKey: draftApiKey || undefined,
-      });
-      setFetchedModels(list);
-      if (list.length > 0 && !draftModel) {
-        setDraftModel(list[0]);
-      }
+      setMcpConfig(next);
+      const status = await window.mario.mcp.updateConfig(next);
+      setMcpStatus(status);
+      setPortDraft(String(status.port));
     } finally {
-      setFetchingModels(false);
+      setMcpBusy(false);
     }
   };
 
-  const handleSaveProvider = async () => {
-    const id =
-      editingProviderId && editingProviderId !== '__new__'
-        ? editingProviderId
-        : newClientId('llm');
-    const cfg: LlmProviderConfig = {
-      id,
-      label: draftLabel.trim() || 'AI Provider',
-      kind: draftKind,
-      baseUrl: draftBaseUrl.trim(),
-      model: draftModel.trim(),
-      hasApiKey: Boolean(draftApiKey),
-      capabilities: {
-        strictJsonSchema: draftKind !== 'openAiCompatible',
-        jsonMode: true,
-        tools: true,
-        embeddings: false,
-        vision: false,
-        contextTokens: 65536,
-      },
-      contextTokens: 65536,
-      effort: draftEffort,
+  const handleApplyPort = async () => {
+    if (!mcpConfig) return;
+    const parsed = Number(portDraft.trim());
+    if (!Number.isInteger(parsed) || parsed < 1024 || parsed > 65535) {
+      setPortError('Port must be an integer between 1024 and 65535.');
+      return;
+    }
+    setPortError(null);
+    await applyMcpConfig({ ...mcpConfig, port: parsed });
+  };
+
+  const handleRegenerateToken = async () => {
+    setMcpBusy(true);
+    try {
+      const status = await window.mario.mcp.regenerateToken();
+      setMcpStatus(status);
+      setMcpConfig((prev) =>
+        prev ? { ...prev, authToken: status.authToken } : prev,
+      );
+    } finally {
+      setMcpBusy(false);
+    }
+  };
+
+  const copyText = async (key: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedKey(key);
+      setTimeout(() => {
+        setCopiedKey((cur) => (cur === key ? null : cur));
+      }, 1600);
+    } catch {
+      // clipboard unavailable
+    }
+  };
+
+  const clientJsonSnippet = useMemo(() => {
+    if (!mcpStatus) return '';
+    const entry: Record<string, unknown> = {
+      url: mcpStatus.endpointUrl,
     };
-    const next = await window.mario.ai.saveProvider(
-      cfg,
-      draftApiKey ? draftApiKey : undefined,
-      true,
-    );
-    setProviders(next.providers);
-    setActiveId(next.activeId);
-    setEditingProviderId(null);
-    onProvidersChanged();
-  };
-
-  const handleScanLocal = async () => {
-    setScanningLocal(true);
-    try {
-      const eps = await window.mario.ai.discoverLocal();
-      setDiscovered(eps);
-    } finally {
-      setScanningLocal(false);
+    if (mcpStatus.requireAuth) {
+      entry.headers = {
+        Authorization: `Bearer ${mcpStatus.authToken}`,
+      };
     }
-  };
+    return JSON.stringify({ mcpServers: { mario: entry } }, null, 2);
+  }, [mcpStatus]);
 
   if (!open) return null;
 
@@ -213,7 +173,7 @@ export function SettingsWindow({
     appearance: 'Appearance',
     editor: 'Editor',
     voice: 'Voice',
-    ai: 'AI & Local Models',
+    mcp: 'MCP Server',
     sync: 'Sync & Offline',
     account: 'Account',
     about: 'About Mario',
@@ -249,10 +209,10 @@ export function SettingsWindow({
                 onClick={() => setPane('voice')}
               />
               <SidebarItem
-                icon="bolt"
-                label="AI & Models"
-                selected={pane === 'ai'}
-                onClick={() => setPane('ai')}
+                icon="cpu"
+                label="MCP Server"
+                selected={pane === 'mcp'}
+                onClick={() => setPane('mcp')}
               />
               <SidebarItem
                 icon="icloud"
@@ -290,9 +250,9 @@ export function SettingsWindow({
                           settings.themeMode === 'black'
                             ? 'night'
                             : settings.themeMode === 'light' ||
-                              settings.themeMode === 'white'
-                            ? 'light'
-                            : 'system'
+                                settings.themeMode === 'white'
+                              ? 'light'
+                              : 'system'
                         }
                         onChange={(v) =>
                           updateSetting('themeMode', v as MarioThemeMode)
@@ -350,12 +310,6 @@ export function SettingsWindow({
                         onChange={(v) => updateSetting('autoCorrectMath', v)}
                       />
                     </FormRow>
-                    <FormRow label="Ask AI on Text Highlight">
-                      <Switch
-                        checked={settings.askOnHighlight}
-                        onChange={(v) => updateSetting('askOnHighlight', v)}
-                      />
-                    </FormRow>
                   </FormSection>
                 </Form>
               )}
@@ -390,279 +344,147 @@ export function SettingsWindow({
                 </Form>
               )}
 
-              {pane === 'ai' && (
+              {pane === 'mcp' && (
                 <Column style={{ gap: 14 }}>
                   <Form>
                     <FormSection
-                      title="Configured AI Providers"
-                      footer="Mario supports local LAN OpenAI-compatible servers (llama.cpp, vLLM, LM Studio, Ollama) as well as cloud APIs."
+                      title="Server"
+                      footer="Mario hosts a local Streamable HTTP MCP server bound exclusively to 127.0.0.1 so external AI agents can read and edit your notes live."
                     >
-                      {providers.map((p) => (
-                        <FormRow
-                          key={p.id}
-                          label={p.label}
-                          subtitle={`${p.kind} · ${p.baseUrl} · ${
-                            p.model || 'default'
-                          }`}
-                        >
-                          <Row style={{ gap: 6 }}>
-                            <Button
-                              size="small"
-                              variant={
-                                p.id === activeId ? 'prominent' : 'bordered'
-                              }
-                              onClick={async () => {
-                                const next =
-                                  await window.mario.ai.setActiveProvider(p.id);
-                                setProviders(next.providers);
-                                setActiveId(next.activeId);
-                                onProvidersChanged();
-                              }}
-                            >
-                              {p.id === activeId ? 'Active' : 'Use'}
-                            </Button>
-                            <Button
-                              size="small"
-                              variant="bordered"
-                              icon="pencil"
-                              label="Edit"
-                              onClick={() => startEditProvider(p)}
-                            />
-                            <Button
-                              size="small"
-                              variant="borderless"
-                              icon="trash"
-                              label="Delete"
-                              onClick={async () => {
-                                const next =
-                                  await window.mario.ai.deleteProvider(p.id);
-                                setProviders(next.providers);
-                                setActiveId(next.activeId);
-                                onProvidersChanged();
-                              }}
-                            />
-                          </Row>
+                      <FormRow label="Enable MCP Server">
+                        <Switch
+                          checked={Boolean(mcpConfig?.enabled)}
+                          disabled={!mcpConfig || mcpBusy}
+                          onChange={(enabled) => {
+                            if (mcpConfig) {
+                              void applyMcpConfig({ ...mcpConfig, enabled });
+                            }
+                          }}
+                        />
+                      </FormRow>
+                      {mcpStatus?.error && (
+                        <FormRow label="Status">
+                          <FormValue>{`Failed: ${mcpStatus.error}`}</FormValue>
                         </FormRow>
-                      ))}
-                      <FormRow label="Add Provider">
+                      )}
+                      <FormRow
+                        label="Port"
+                        subtitle={portError ?? '1024–65535 on 127.0.0.1'}
+                      >
                         <Row style={{ gap: 6 }}>
-                          <Button
+                          <TextField
                             size="small"
-                            variant="tinted"
-                            icon="plus"
-                            onClick={() => startNewProvider()}
-                          >
-                            Add Provider…
-                          </Button>
+                            style={{ width: 96 }}
+                            value={portDraft}
+                            onChange={(v) => {
+                              setPortDraft(v);
+                              setPortError(null);
+                            }}
+                            placeholder="48120"
+                          />
                           <Button
                             size="small"
                             variant="bordered"
-                            icon="wifi"
-                            disabled={scanningLocal}
-                            onClick={handleScanLocal}
+                            disabled={!mcpConfig || mcpBusy}
+                            onClick={() => void handleApplyPort()}
                           >
-                            {scanningLocal
-                              ? 'Scanning…'
-                              : 'Scan Local Ports'}
+                            Apply
+                          </Button>
+                        </Row>
+                      </FormRow>
+                      <FormRow label="Endpoint URL">
+                        <Row style={{ gap: 6, alignItems: 'center' }}>
+                          <code className="mario-mcp-inline-code">
+                            {mcpStatus?.endpointUrl ?? '—'}
+                          </code>
+                          <Button
+                            size="small"
+                            variant="bordered"
+                            disabled={!mcpStatus}
+                            onClick={() =>
+                              mcpStatus &&
+                              void copyText('endpoint', mcpStatus.endpointUrl)
+                            }
+                          >
+                            {copiedKey === 'endpoint' ? 'Copied' : 'Copy'}
                           </Button>
                         </Row>
                       </FormRow>
                     </FormSection>
 
-                    {discovered.length > 0 && (
-                      <FormSection title="Discovered Local Inference Servers">
-                        {discovered.map((ep) => (
-                          <FormRow
-                            key={ep.baseUrl}
-                            label={ep.serverName}
-                            subtitle={`${ep.baseUrl} (${ep.models.length} models)`}
-                          >
-                            <Button
-                              size="small"
-                              variant="prominent"
-                              onClick={() => startNewProvider(ep)}
-                            >
-                              Configure
-                            </Button>
-                          </FormRow>
-                        ))}
-                      </FormSection>
-                    )}
-
-                    {editingProviderId && (
-                      <FormSection
-                        title={
-                          editingProviderId === '__new__'
-                            ? 'New AI Provider'
-                            : 'Edit AI Provider'
-                        }
-                      >
-                        <FormRow label="Display Name">
-                          <TextField
-                            size="small"
-                            value={draftLabel}
-                            onChange={setDraftLabel}
-                          />
-                        </FormRow>
-                        <FormRow label="Provider Type">
-                          <PopUpButton
-                            size="small"
-                            value={draftKind}
-                            onChange={(v) => {
-                              const k = v as LlmProviderKind;
-                              setDraftKind(k);
-                              if (k === 'ollama')
-                                setDraftBaseUrl('http://127.0.0.1:11434');
-                              else if (k === 'openAi')
-                                setDraftBaseUrl('https://api.openai.com/v1');
-                              else if (k === 'anthropic')
-                                setDraftBaseUrl('https://api.anthropic.com');
-                              else if (k === 'gemini')
-                                setDraftBaseUrl(
-                                  'https://generativelanguage.googleapis.com',
-                                );
-                            }}
-                            options={[
-                              {
-                                value: 'openAiCompatible',
-                                label:
-                                  'OpenAI-Compatible (LAN / llama.cpp / vLLM)',
-                              },
-                              { value: 'ollama', label: 'Ollama' },
-                              { value: 'openAi', label: 'OpenAI' },
-                              { value: 'anthropic', label: 'Anthropic Claude' },
-                              { value: 'gemini', label: 'Google Gemini' },
-                            ]}
-                          />
-                        </FormRow>
-                        <FormRow label="Base URL">
-                          <TextField
-                            size="small"
-                            value={draftBaseUrl}
-                            onChange={setDraftBaseUrl}
-                            placeholder="http://192.168.1.118:8081/v1"
-                          />
-                        </FormRow>
-                        <FormRow
-                          label="API Key"
-                          subtitle="Stored in system keyring (leave blank for local LAN servers)"
-                        >
-                          <TextField
-                            size="small"
-                            type="password"
-                            value={draftApiKey}
-                            onChange={setDraftApiKey}
-                            placeholder="Optional for LAN/Ollama"
-                          />
-                        </FormRow>
-                        <FormRow label="Model">
-                          <Row style={{ gap: 6 }}>
-                            {fetchedModels.length > 0 ? (
-                              <PopUpButton
-                                size="small"
-                                value={draftModel}
-                                onChange={setDraftModel}
-                                options={fetchedModels.map((m) => ({
-                                  value: m,
-                                  label: m,
-                                }))}
-                              />
-                            ) : (
-                              <TextField
-                                size="small"
-                                value={draftModel}
-                                onChange={setDraftModel}
-                                placeholder="Model ID"
-                              />
-                            )}
-                            <Button
-                              size="small"
-                              variant="bordered"
-                              disabled={fetchingModels}
-                              onClick={handleFetchModels}
-                            >
-                              {fetchingModels ? 'Fetching…' : 'Fetch Models'}
-                            </Button>
-                          </Row>
-                        </FormRow>
-                        <FormRow label="Reasoning Effort">
-                          <PopUpButton
-                            size="small"
-                            value={draftEffort}
-                            onChange={(v) => setDraftEffort(v as LlmEffort)}
-                            options={[
-                              { value: 'off', label: 'Off' },
-                              { value: 'low', label: 'Low' },
-                              { value: 'medium', label: 'Medium' },
-                              { value: 'high', label: 'High' },
-                            ]}
-                          />
-                        </FormRow>
-                        <FormRow label="Actions">
-                          <Row style={{ gap: 6 }}>
-                            <Button
-                              size="small"
-                              variant="bordered"
-                              onClick={() => setEditingProviderId(null)}
-                            >
-                              Cancel
-                            </Button>
-                            <Button
-                              size="small"
-                              variant="prominent"
-                              onClick={handleSaveProvider}
-                            >
-                              Save Provider
-                            </Button>
-                          </Row>
-                        </FormRow>
-                      </FormSection>
-                    )}
-
                     <FormSection
-                      title="Web Search Grounding"
-                      footer="Uses Serper.dev Google Search when a key is saved in keyring, or falls back to Wikipedia Search."
+                      title="Authentication"
+                      footer="Enable Bearer token auth if you want clients to present a shared secret header on every request."
                     >
-                      <FormRow label="Enable Web Search">
+                      <FormRow label="Require Bearer Token">
                         <Switch
-                          checked={webSearchEnabled}
-                          onChange={async (enabled) => {
-                            setWebSearchEnabled(enabled);
-                            await window.mario.ai.setSerperConfig(null, enabled);
+                          checked={Boolean(mcpConfig?.requireAuth)}
+                          disabled={!mcpConfig || mcpBusy}
+                          onChange={(requireAuth) => {
+                            if (mcpConfig) {
+                              void applyMcpConfig({ ...mcpConfig, requireAuth });
+                            }
                           }}
                         />
                       </FormRow>
-                      <FormRow
-                        label="Serper API Key"
-                        subtitle={
-                          serperConfigured
-                            ? 'Configured in system keyring'
-                            : 'Not configured (using Wikipedia fallback)'
-                        }
-                      >
-                        <Row style={{ gap: 6 }}>
+                      <FormRow label="Access Token">
+                        <Row style={{ gap: 6, alignItems: 'center' }}>
                           <TextField
                             size="small"
-                            type="password"
-                            value={serperDraft}
-                            onChange={setSerperDraft}
-                            placeholder="Optional Serper key"
+                            type={showToken ? 'text' : 'password'}
+                            style={{ width: 170 }}
+                            readOnly
+                            value={mcpStatus?.authToken ?? ''}
                           />
                           <Button
                             size="small"
                             variant="bordered"
-                            onClick={async () => {
-                              await window.mario.ai.setSerperConfig(
-                                serperDraft,
-                                webSearchEnabled,
-                              );
-                              setSerperDraft('');
-                              await loadAiConfig();
-                            }}
+                            onClick={() => setShowToken((v) => !v)}
                           >
-                            Save Key
+                            {showToken ? 'Hide' : 'Show'}
+                          </Button>
+                          <Button
+                            size="small"
+                            variant="bordered"
+                            disabled={!mcpStatus?.authToken}
+                            onClick={() =>
+                              mcpStatus &&
+                              void copyText('token', mcpStatus.authToken)
+                            }
+                          >
+                            {copiedKey === 'token' ? 'Copied' : 'Copy'}
+                          </Button>
+                          <Button
+                            size="small"
+                            variant="bordered"
+                            disabled={!mcpConfig || mcpBusy}
+                            onClick={() => void handleRegenerateToken()}
+                          >
+                            Regenerate
                           </Button>
                         </Row>
+                      </FormRow>
+                    </FormSection>
+
+                    <FormSection title="Client Config Preview">
+                      <FormRow stacked label="mcpServers JSON">
+                        <Column style={{ gap: 6, width: '100%' }}>
+                          <pre className="mario-mcp-code">
+                            <code>{clientJsonSnippet}</code>
+                          </pre>
+                          <Row style={{ justifyContent: 'flex-end' }}>
+                            <Button
+                              size="small"
+                              variant="bordered"
+                              disabled={!clientJsonSnippet}
+                              onClick={() =>
+                                void copyText('json', clientJsonSnippet)
+                              }
+                            >
+                              {copiedKey === 'json' ? 'Copied' : 'Copy JSON'}
+                            </Button>
+                          </Row>
+                        </Column>
                       </FormRow>
                     </FormSection>
                   </Form>
@@ -732,16 +554,11 @@ export function SettingsWindow({
                 <Form>
                   <FormSection title="Mario Note App (Electron)">
                     <FormRow label="Version">
-                      <FormValue>2.0.0 (Electron + macOS 27 UI)</FormValue>
+                      <FormValue>2.0.1 (Electron + macOS 27 UI)</FormValue>
                     </FormRow>
                     <FormRow label="Data Directory">
                       <FormValue>
                         ~/.local/share/com.marionote.app.mario
-                      </FormValue>
-                    </FormRow>
-                    <FormRow label="User Skills Directory">
-                      <FormValue>
-                        ~/.local/share/com.marionote.app.mario/skills/*.md
                       </FormValue>
                     </FormRow>
                   </FormSection>

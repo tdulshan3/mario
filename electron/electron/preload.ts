@@ -1,15 +1,15 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import {
-  AiArtifactData,
   AuthUser,
   CollaboratorRole,
-  DiscoveredEndpoint,
-  LlmEffort,
-  LlmProviderConfig,
-  LlmProviderKind,
+  McpActivityEntry,
+  McpServerConfig,
+  McpServerStatus,
+  NavigateToPageEvent,
   Notebook,
   NotePage,
   PageContent,
+  PageUpdatedEvent,
   RecentSelectionState,
   Section,
   SettingsState,
@@ -62,6 +62,13 @@ export interface MarioElectronApi {
       driveFileId: string | null,
       content: PageContent,
     ) => Promise<void>;
+    onChanged: (cb: (ev: PageUpdatedEvent) => void) => () => void;
+    onNavigate: (cb: (ev: NavigateToPageEvent) => void) => () => void;
+    setActiveSelection: (sel: {
+      notebookId: string | null;
+      sectionId: string | null;
+      pageId: string | null;
+    }) => Promise<void>;
   };
   share: {
     inviteCollaborator: (
@@ -97,98 +104,15 @@ export interface MarioElectronApi {
     loadRecent: () => Promise<RecentSelectionState>;
     saveRecent: (recent: RecentSelectionState) => Promise<RecentSelectionState>;
   };
-  ai: {
-    getProviders: () => Promise<{
-      providers: LlmProviderConfig[];
-      activeId: string | null;
-      serperKeyConfigured: boolean;
-      webSearchEnabled: boolean;
-    }>;
-    saveProvider: (
-      config: LlmProviderConfig,
-      apiKey?: string | null,
-      setActive?: boolean,
-    ) => Promise<{
-      providers: LlmProviderConfig[];
-      activeId: string | null;
-      serperKeyConfigured: boolean;
-      webSearchEnabled: boolean;
-    }>;
-    deleteProvider: (id: string) => Promise<{
-      providers: LlmProviderConfig[];
-      activeId: string | null;
-      serperKeyConfigured: boolean;
-      webSearchEnabled: boolean;
-    }>;
-    setActiveProvider: (id: string) => Promise<{
-      providers: LlmProviderConfig[];
-      activeId: string | null;
-      serperKeyConfigured: boolean;
-      webSearchEnabled: boolean;
-    }>;
-    setProviderModel: (
-      id: string,
-      model: string,
-      effort?: LlmEffort,
-    ) => Promise<{
-      providers: LlmProviderConfig[];
-      activeId: string | null;
-      serperKeyConfigured: boolean;
-      webSearchEnabled: boolean;
-    }>;
-    setSerperConfig: (apiKey: string | null, enabled: boolean) => Promise<void>;
-    listModels: (config: {
-      id?: string;
-      kind: LlmProviderKind;
-      baseUrl: string;
-      apiKey?: string;
-    }) => Promise<string[]>;
-    discoverLocal: () => Promise<DiscoveredEndpoint[]>;
-    chat: (opts: {
-      systemPrompt: string;
-      userPrompt: string;
-      temperature?: number;
-      effort?: LlmEffort;
-    }) => Promise<{ text: string; reasoning: string }>;
-    /** A reply streamed piece by piece: reasoning ("thinking") and answer text. */
-    chatStream: (
-      opts: {
-        systemPrompt: string;
-        userPrompt: string;
-        temperature?: number;
-        effort?: LlmEffort;
-        /** Which Stop cancels it: "panel" (default) or "inline". */
-        channel?: string;
-      },
-      onDelta: (delta: { kind: 'thinking' | 'text'; text: string }) => void,
-    ) => Promise<{ text: string; reasoning: string; stopped: boolean }>;
-    /** Structured JSON whose reasoning streams while it is generated. */
-    structuredStream: (
-      opts: {
-        schemaName: string;
-        schema: Record<string, unknown>;
-        systemPrompt: string;
-        userPrompt: string;
-        temperature?: number;
-        channel?: string;
-      },
-      onDelta: (delta: { kind: 'thinking' | 'text'; text: string }) => void,
-    ) => Promise<Record<string, unknown>>;
-    /** Stop: cancels the AI requests in flight on one channel, or every one. */
-    abort: (channel?: string) => Promise<number>;
-    structured: (opts: {
-      schemaName: string;
-      schema: Record<string, unknown>;
-      systemPrompt: string;
-      userPrompt: string;
-      temperature?: number;
-    }) => Promise<Record<string, unknown>>;
-    webSearch: (
-      query: string,
-    ) => Promise<Array<{ title: string; link: string; snippet: string }>>;
-    getUserSkills: () => Promise<string[]>;
-    readArtifacts: (notebookId: string) => Promise<AiArtifactData>;
-    writeArtifacts: (notebookId: string, data: AiArtifactData) => Promise<void>;
+  mcp: {
+    getStatus: () => Promise<McpServerStatus>;
+    getConfig: () => Promise<McpServerConfig>;
+    updateConfig: (next: McpServerConfig) => Promise<McpServerStatus>;
+    regenerateToken: () => Promise<McpServerStatus>;
+    getActivity: () => Promise<McpActivityEntry[]>;
+    clearActivity: () => Promise<void>;
+    onStatusChanged: (cb: (status: McpServerStatus) => void) => () => void;
+    onActivity: (cb: (entry: McpActivityEntry) => void) => () => void;
   };
   exportFile: {
     markdown: (defaultFilename: string, markdownContent: string) => Promise<boolean>;
@@ -239,6 +163,17 @@ const api: MarioElectronApi = {
       ipcRenderer.invoke('page:loadContent', pageId, driveFileId, title),
     saveContent: (pageId, driveFileId, content) =>
       ipcRenderer.invoke('page:saveContent', pageId, driveFileId, content),
+    onChanged: (cb) => {
+      const listener = (_: unknown, ev: PageUpdatedEvent) => cb(ev);
+      ipcRenderer.on('page:changed', listener);
+      return () => ipcRenderer.removeListener('page:changed', listener);
+    },
+    onNavigate: (cb) => {
+      const listener = (_: unknown, ev: NavigateToPageEvent) => cb(ev);
+      ipcRenderer.on('page:navigate', listener);
+      return () => ipcRenderer.removeListener('page:navigate', listener);
+    },
+    setActiveSelection: (sel) => ipcRenderer.invoke('app:setActiveSelection', sel),
   },
   share: {
     inviteCollaborator: (notebookId, email, role) =>
@@ -261,47 +196,23 @@ const api: MarioElectronApi = {
     loadRecent: () => ipcRenderer.invoke('settings:loadRecent'),
     saveRecent: (recent) => ipcRenderer.invoke('settings:saveRecent', recent),
   },
-  ai: {
-    getProviders: () => ipcRenderer.invoke('ai:getProviders'),
-    saveProvider: (config, apiKey, setActive) =>
-      ipcRenderer.invoke('ai:saveProvider', config, apiKey, setActive),
-    deleteProvider: (id) => ipcRenderer.invoke('ai:deleteProvider', id),
-    setActiveProvider: (id) => ipcRenderer.invoke('ai:setActiveProvider', id),
-    setProviderModel: (id, model, effort) =>
-      ipcRenderer.invoke('ai:setProviderModel', id, model, effort),
-    setSerperConfig: (apiKey, enabled) =>
-      ipcRenderer.invoke('ai:setSerperConfig', apiKey, enabled),
-    listModels: (config) => ipcRenderer.invoke('ai:listModels', config),
-    discoverLocal: () => ipcRenderer.invoke('ai:discoverLocal'),
-    chat: (opts) => ipcRenderer.invoke('ai:chat', opts),
-    chatStream: (opts, onDelta) => {
-      const requestId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
-      const listener = (_e: unknown, id: string, delta: { kind: 'thinking' | 'text'; text: string }) => {
-        if (id === requestId) onDelta(delta);
-      };
-      ipcRenderer.on('ai:chatDelta', listener);
-      return ipcRenderer
-        .invoke('ai:chatStream', requestId, opts)
-        .finally(() => ipcRenderer.removeListener('ai:chatDelta', listener));
+  mcp: {
+    getStatus: () => ipcRenderer.invoke('mcp:getStatus'),
+    getConfig: () => ipcRenderer.invoke('mcp:getConfig'),
+    updateConfig: (next) => ipcRenderer.invoke('mcp:updateConfig', next),
+    regenerateToken: () => ipcRenderer.invoke('mcp:regenerateToken'),
+    getActivity: () => ipcRenderer.invoke('mcp:getActivity'),
+    clearActivity: () => ipcRenderer.invoke('mcp:clearActivity'),
+    onStatusChanged: (cb) => {
+      const listener = (_: unknown, status: McpServerStatus) => cb(status);
+      ipcRenderer.on('mcp:statusChanged', listener);
+      return () => ipcRenderer.removeListener('mcp:statusChanged', listener);
     },
-    structuredStream: (opts, onDelta) => {
-      const requestId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
-      const listener = (_e: unknown, id: string, delta: { kind: 'thinking' | 'text'; text: string }) => {
-        if (id === requestId) onDelta(delta);
-      };
-      ipcRenderer.on('ai:chatDelta', listener);
-      return ipcRenderer
-        .invoke('ai:structuredStream', requestId, opts)
-        .finally(() => ipcRenderer.removeListener('ai:chatDelta', listener));
+    onActivity: (cb) => {
+      const listener = (_: unknown, entry: McpActivityEntry) => cb(entry);
+      ipcRenderer.on('mcp:activity', listener);
+      return () => ipcRenderer.removeListener('mcp:activity', listener);
     },
-    abort: (channel) => ipcRenderer.invoke('ai:abort', channel),
-    structured: (opts) => ipcRenderer.invoke('ai:structured', opts),
-    webSearch: (query) => ipcRenderer.invoke('ai:webSearch', query),
-    getUserSkills: () => ipcRenderer.invoke('ai:getUserSkills'),
-    readArtifacts: (notebookId) =>
-      ipcRenderer.invoke('ai:readArtifacts', notebookId),
-    writeArtifacts: (notebookId, data) =>
-      ipcRenderer.invoke('ai:writeArtifacts', notebookId, data),
   },
   exportFile: {
     markdown: (defaultFilename, markdownContent) =>

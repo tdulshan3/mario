@@ -1282,7 +1282,6 @@ export function defaultSettings(): import('./types').SettingsState {
     holdToRecord: false,
     voiceLocale: 'en_US',
     offlineMode: false,
-    askOnHighlight: true,
   };
 }
 

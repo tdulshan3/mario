@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { EditorContent, useEditor, useEditorState, type Editor } from '@tiptap/react';
 import type { JSONContent } from '@tiptap/core';
 import { NodeSelection } from '@tiptap/pm/state';
@@ -24,7 +23,7 @@ import {
   TextField,
   type IconName,
 } from '../macos/macos';
-import type { AiCommand, AppFlowyDocument, PageContent } from '../shared/types';
+import type { AppFlowyDocument, PageContent } from '../shared/types';
 import { documentToMarkdown } from '../shared/document-codec';
 import { buildPreviewDocument } from '../shared/markdown-render';
 import { DrawingCanvasBlock } from './DrawingCanvasBlock';
@@ -60,12 +59,8 @@ import {
   buildPageWebDocument,
   isFullHtmlDocument,
   looksLikeHtmlSource,
-  prepareWebDocument,
 } from '../editor/web-page';
 import { nanoid6 } from '../shared/ids';
-import { InlineAsk, closeInlineAsk, inlineAskAnchor, inlineAskHost, openInlineAsk, type InlineAskAnchor } from '../editor/inline-ask';
-import { InlineAskBox } from './InlineAskBox';
-import { ErrorBoundary } from './ErrorBoundary';
 
 export interface BlockEditorProps {
   pageTitle: string;
@@ -80,29 +75,16 @@ export interface BlockEditorProps {
   onZoomChange: (zoom: number) => void;
   spellcheck: boolean;
   saveStatus: 'saved' | 'saving' | 'dirty';
-  rawHtmlOverride: string | null;
-  onClearHtmlOverride: () => void;
   onExportMarkdown: () => void;
   onExportPdf: () => void;
   onOpenShare: () => void;
   /** Settings ▸ Page width. */
   canvasWidth?: 'narrow' | 'medium' | 'full';
-  /** A passage the user highlighted and held (Flutter's "ask about a highlight"). */
-  onHighlight?: (text: string) => void;
-  /** The editor's AI slash commands: Summarise Above, Quiz Me (Ask AI opens in the page). */
-  onAiCommand?: (command: Omit<AiCommand, 'nonce'>) => void;
-  /** Where Inline Ask saves its chats. */
-  notebookId?: string;
-  pageId?: string;
-  /** Inline Ask ▸ Preview HTML. */
-  onPreviewHtml?: (html: string) => void;
 }
 
 const lowlight = createLowlight(common);
 
-type AiSlashKind = 'ai_ask' | 'ai_summary' | 'ai_quiz';
-
-const SLASH_ITEMS: Array<{ kind: InsertKind | BlockStyle | AiSlashKind; label: string; keywords: string; icon: IconName; shortcut?: string }> = [
+const SLASH_ITEMS: Array<{ kind: InsertKind | BlockStyle; label: string; keywords: string; icon: IconName; shortcut?: string }> = [
   { kind: 'heading-1', label: 'Heading 1', keywords: 'h1 title', icon: 'book', shortcut: '⌃⌥1' },
   { kind: 'heading-2', label: 'Heading 2', keywords: 'h2 subtitle', icon: 'book', shortcut: '⌃⌥2' },
   { kind: 'heading-3', label: 'Heading 3', keywords: 'h3', icon: 'book', shortcut: '⌃⌥3' },
@@ -121,9 +103,6 @@ const SLASH_ITEMS: Array<{ kind: InsertKind | BlockStyle | AiSlashKind; label: s
   { kind: 'audio', label: 'Audio Recording', keywords: 'audio voice mic record', icon: 'mic' },
   { kind: 'html', label: 'HTML Block', keywords: 'html iframe embed web', icon: 'globe' },
   { kind: 'datetime', label: 'Date & Time', keywords: 'date time now today stamp', icon: 'calendar' },
-  { kind: 'ai_ask', label: 'Ask AI', keywords: 'ask ai question chat mario', icon: 'bubble-left' },
-  { kind: 'ai_summary', label: 'Summarise Above', keywords: 'summary summarise summarize tldr recap ai', icon: 'doc-text' },
-  { kind: 'ai_quiz', label: 'Quiz Me', keywords: 'quiz test exam mcq revise ai', icon: 'questionmark-circle' },
   { kind: 'divider', label: 'Divider', keywords: 'divider hr line rule', icon: 'minus' },
 ];
 
@@ -209,17 +188,10 @@ export function BlockEditor({
   onZoomChange,
   spellcheck,
   saveStatus,
-  rawHtmlOverride,
-  onClearHtmlOverride,
   onExportMarkdown,
   onExportPdf,
   onOpenShare,
   canvasWidth = 'medium',
-  onHighlight,
-  onAiCommand,
-  notebookId,
-  pageId,
-  onPreviewHtml,
 }: BlockEditorProps) {
   const contentRef = useRef(content);
   contentRef.current = content;
@@ -228,41 +200,15 @@ export function BlockEditor({
   const onTitleChangeRef = useRef(onTitleChange);
   onTitleChangeRef.current = onTitleChange;
   const lastEmitted = useRef<AppFlowyDocument>(content.document);
-  const onHighlightRef = useRef(onHighlight);
-  onHighlightRef.current = onHighlight;
-  const onAiCommandRef = useRef(onAiCommand);
-  onAiCommandRef.current = onAiCommand;
-  // A highlight counts once it has held still for half a second and is a
-  // passage (12+ characters), not a word being fixed — as in Mario v1.
-  const lastHighlight = useRef('');
-  const highlightTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const reportSelection = (ed: Editor) => {
-    if (highlightTimer.current) clearTimeout(highlightTimer.current);
-    const { from, to, empty } = ed.state.selection;
-    if (empty) {
-      lastHighlight.current = '';
-      return;
-    }
-    const text = ed.state.doc.textBetween(from, to, '\n', ' ').trim();
-    if (text.length < 12 || text === lastHighlight.current) return;
-    highlightTimer.current = setTimeout(() => {
-      lastHighlight.current = text;
-      onHighlightRef.current?.(text);
-    }, 500);
-  };
 
   const [drawMode, setDrawMode] = useState(false);
   // The preview fills the editor pane by default (OneNote/Typora "reading view"); side by side on request.
-  const [preview, setPreview] = useState<PreviewState | null>(
-    rawHtmlOverride ? { layout: 'full', source: 'auto' } : null,
-  );
+  const [preview, setPreview] = useState<PreviewState | null>(null);
   const [previewReload, setPreviewReload] = useState(0);
   const previewOpen = preview !== null;
   const [linkDialog, setLinkDialog] = useState<{ text: string; href: string; hasSelection: boolean } | null>(null);
   const [alert, setAlert] = useState<{ title: string; message: string } | null>(null);
   const [slash, setSlashState] = useState<SlashState | null>(null);
-  // Inline Ask: the box in the page after the caret's line (“/ask”).
-  const [inlineAsk, setInlineAsk] = useState<InlineAskAnchor | null>(null);
   const slashRef = useRef<SlashState | null>(null);
   const slashDismissedAt = useRef<number | null>(null);
   const setSlash = (next: SlashState | null) => {
@@ -295,9 +241,6 @@ export function BlockEditor({
     titleTimer.current = setTimeout(flushTitle, 600);
   };
   useEffect(() => () => flushTitle(), []);
-  useEffect(() => () => {
-    if (highlightTimer.current) clearTimeout(highlightTimer.current);
-  }, []);
   useEffect(() => {
     if (pendingTitle.current === null && pageTitle !== titleRef.current) setTitle(pageTitle);
   }, [pageTitle]);
@@ -419,7 +362,6 @@ export function BlockEditor({
           },
         }),
         DocumentUpkeep,
-        InlineAsk,
         MarioKeys,
         MarioIndentKeys,
         MarkdownShortcuts,
@@ -510,11 +452,9 @@ export function BlockEditor({
         onContentChangeRef.current({ ...contentRef.current, document: doc });
         syncTitleFromHeading(ed);
         updateSlash(ed);
-        reportSelection(ed);
       },
       onSelectionUpdate: ({ editor: ed }) => {
         updateSlash(ed);
-        reportSelection(ed);
       },
       onBlur: () => setSlash(null),
     },
@@ -530,7 +470,7 @@ export function BlockEditor({
     syncTitleFromHeading(editor);
   }, [editor]);
 
-  // Content changed outside the editor (the AI agent, a sync): show it, without an undo step.
+  // Content changed outside the editor (MCP, a sync): show it, without an undo step.
   useEffect(() => {
     if (!editor || editor.isDestroyed || content.document === lastEmitted.current) return;
     lastEmitted.current = content.document;
@@ -549,10 +489,6 @@ export function BlockEditor({
       editorProps: { ...props, attributes: { ...(props.attributes as Record<string, string>), spellcheck: String(spellcheck) } },
     });
   }, [editor, spellcheck]);
-
-  useEffect(() => {
-    if (rawHtmlOverride) setPreview({ layout: 'full', source: 'auto' });
-  }, [rawHtmlOverride]);
 
   // An HTML block or HTML code block asked to be shown as a webpage.
   useEffect(() => {
@@ -641,35 +577,13 @@ export function BlockEditor({
     return pos;
   }
 
-  /** Inline Ask after the caret's line, about the highlight when there is one. */
-  function openAsk(ed: Editor) {
-    openInlineAsk(ed);
-    setInlineAsk(inlineAskAnchor(ed.state));
-  }
-
-  function closeAsk() {
-    if (editor) closeInlineAsk(editor);
-    setInlineAsk(null);
-  }
-
   function openLinkDialog(ed: Editor) {
     const { from, to, empty } = ed.state.selection;
     const href = String(ed.getAttributes('link').href ?? '');
     setLinkDialog({ text: empty ? '' : ed.state.doc.textBetween(from, to, ' '), href, hasSelection: !empty });
   }
 
-  async function performInsert(ed: Editor, kind: InsertKind | BlockStyle | AiSlashKind) {
-    if (kind === 'ai_ask') {
-      openAsk(ed);
-      return;
-    }
-    if (kind === 'ai_summary' || kind === 'ai_quiz') {
-      const above = ed.state.doc.textBetween(0, ed.state.selection.from, '\n\n', ' ').trim();
-      onAiCommandRef.current?.(
-        kind === 'ai_summary' ? { kind: 'summary', text: above } : { kind: 'quiz' },
-      );
-      return;
-    }
+  async function performInsert(ed: Editor, kind: InsertKind | BlockStyle) {
     if (BLOCK_STYLES.has(kind)) {
       setBlockStyle(ed, kind as BlockStyle);
       ed.commands.focus();
@@ -760,7 +674,7 @@ export function BlockEditor({
     }
   }
 
-  function runSlash(ed: Editor, s: SlashState, kind: InsertKind | BlockStyle | AiSlashKind) {
+  function runSlash(ed: Editor, s: SlashState, kind: InsertKind | BlockStyle) {
     setSlash(null);
     ed.chain().focus().deleteRange({ from: s.from, to: ed.state.selection.from }).run();
     void performInsert(ed, kind);
@@ -799,10 +713,9 @@ export function BlockEditor({
   const previewSourceDoc = useDebounced(content.document, preview?.layout === 'split' ? 500 : 0);
   const webDoc = useMemo(() => {
     if (!preview) return null;
-    if (rawHtmlOverride) return prepareWebDocument({ html: [rawHtmlOverride] });
     if (preview.blockId) return buildBlockWebDocument(previewSourceDoc, preview.blockId);
     return buildPageWebDocument(previewSourceDoc);
-  }, [preview, rawHtmlOverride, previewSourceDoc]);
+  }, [preview, previewSourceDoc]);
   const previewSource: 'web' | 'document' = webDoc && preview?.source !== 'document' ? 'web' : 'document';
   const previewDoc = useMemo(() => {
     if (!preview) return '';
@@ -820,10 +733,6 @@ export function BlockEditor({
   const contextMenu = editor && (
     <>
       <MenuItem shortcut="⌃X" onSelect={() => { editor.commands.focus(); document.execCommand('cut'); }}>Cut</MenuItem>
-      <MenuItem icon="bubble-left" onSelect={() => openAsk(editor)}>
-        Ask Mario…
-      </MenuItem>
-      <MenuSeparator />
       <MenuItem shortcut="⌃C" onSelect={() => { editor.commands.focus(); document.execCommand('copy'); }}>Copy</MenuItem>
       <MenuItem
         shortcut="⌃V"
@@ -895,7 +804,7 @@ export function BlockEditor({
         onClearInk={() => onContentChangeRef.current({ ...contentRef.current, document: lastEmitted.current, strokes: [] })}
         htmlPreviewOpen={previewOpen}
         onToggleHtmlPreview={() => setPreview((p) => (p ? null : { layout: 'full', source: 'auto' }))}
-        hasHtmlArtifact={Boolean(rawHtmlOverride)}
+        hasHtmlArtifact={false}
         saveStatus={saveStatus}
         wordCount={ribbonState?.words ?? 0}
         onInsert={(kind) => void performInsert(editor, kind)}
@@ -972,7 +881,7 @@ export function BlockEditor({
             className={`mario-preview mario-preview--${preview.layout}${previewSource === 'web' ? ' mario-preview--web' : ''}`}
           >
             <div className="mario-preview__bar">
-              {webDoc && !preview.blockId && !rawHtmlOverride ? (
+              {webDoc && !preview.blockId ? (
                 <SegmentedControl
                   size="small"
                   label="Preview As"
@@ -985,15 +894,10 @@ export function BlockEditor({
                 />
               ) : (
                 <span className="mac-text-subheadline mac-label-secondary">
-                  {rawHtmlOverride ? 'Web page from the AI assistant' : preview.blockId ? 'HTML block' : 'Document'}
+                  {preview.blockId ? 'HTML block' : 'Document'}
                 </span>
               )}
               <Spacer />
-              {rawHtmlOverride && (
-                <Button size="small" variant="borderless" onClick={onClearHtmlOverride}>
-                  Discard
-                </Button>
-              )}
               {previewSource === 'web' && (
                 <Button
                   size="small"
@@ -1025,23 +929,6 @@ export function BlockEditor({
           </div>
         )}
       </div>
-
-      {inlineAsk &&
-        inlineAskHost(editor) &&
-        createPortal(
-          <ErrorBoundary key={inlineAsk.nonce} title="Ask Mario ran into a problem" compact>
-            <InlineAskBox
-              editor={editor}
-              anchor={inlineAsk}
-              notebookId={notebookId}
-              pageId={pageId}
-              pageTitle={title}
-              onClose={closeAsk}
-              onPreviewHtml={onPreviewHtml}
-            />
-          </ErrorBoundary>,
-          inlineAskHost(editor)!,
-        )}
 
       {slash && slashItems.length > 0 && (
         <div

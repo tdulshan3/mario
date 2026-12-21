@@ -10,7 +10,6 @@ import {
   normalizeLatexFormula,
   normalizeWorkbook,
 } from '../shared/document-codec';
-import { parseAgentPlan } from '../shared/agent-schema';
 import { newClientId } from '../shared/ids';
 import type { SheetData } from '../shared/types';
 
@@ -143,42 +142,6 @@ describe('Spreadsheet Formula Evaluator', () => {
   });
 });
 
-describe('Mario Do Agent Plan Parser', () => {
-  it('parses valid actions and drops block-targeting actions with unknown blockIds', () => {
-    const known = new Set(['b1', 'b2']);
-    const plan = parseAgentPlan(
-      {
-        summary: 'Updated b1 and added a math block',
-        done: true,
-        followUps: ['Add a practice quiz'],
-        actions: [
-          {
-            kind: 'replace_block',
-            blockId: 'b1',
-            text: 'Updated paragraph',
-          },
-          {
-            kind: 'delete_block',
-            blockId: 'unknown_id',
-          },
-          {
-            kind: 'math',
-            afterBlockId: 'b2',
-            text: '\\nabla \\cdot \\mathbf{E} = \\frac{\\rho}{\\varepsilon_0}',
-          },
-        ],
-      },
-      known,
-    );
-
-    expect(plan.summary).toBe('Updated b1 and added a math block');
-    expect(plan.done).toBe(true);
-    expect(plan.actions).toHaveLength(2);
-    expect(plan.actions[0].kind).toBe('replace_block');
-    expect(plan.actions[1].kind).toBe('math');
-  });
-});
-
 describe('IDs, LaTeX Normalizer & Emoji Shortcodes', () => {
   it('mints prefixed client IDs and expands shortcodes', () => {
     const nbId = newClientId('nb');
@@ -187,28 +150,6 @@ describe('IDs, LaTeX Normalizer & Emoji Shortcodes', () => {
     expect(normalizeLatexFormula('a \\rarr b \\sube c')).toBe(
       'a \\rightarrow b \\subseteq c',
     );
-  });
-});
-
-describe('Agent plans as models write them', () => {
-  it('reads block ids copied with their [id:…] label and keeps inserts after unknown blocks', () => {
-    const plan = parseAgentPlan(
-      {
-        summary: 'Adding a summary',
-        actions: [
-          { kind: 'heading', text: 'Summary', level: 2, afterBlockId: 'id:ph0010' },
-          { kind: 'bullets', items: ['One'], afterBlockId: '[id:ph0002]' },
-          { kind: 'bullets', items: ['Two'], afterBlockId: 'no-such-block' },
-          { kind: 'delete_block', blockId: 'no-such-block' },
-        ],
-      },
-      new Set(['ph0002', 'ph0010']),
-    );
-    expect(plan.actions.map((a) => [a.kind, a.afterBlockId])).toEqual([
-      ['heading', 'ph0010'],
-      ['bullets', 'ph0002'],
-      ['bullets', undefined],
-    ]);
   });
 });
 

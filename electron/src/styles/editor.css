@@ -859,7 +859,7 @@ blockquote.mario-quote {
   background: var(--mac-white);
 }
 
-/* ── AI inspector ────────────────────────────────────────────────────────── */
+/* ── MCP Server inspector ────────────────────────────────────────────────── */
 
 .mario-inspector-wrap {
   position: relative;
@@ -884,694 +884,250 @@ blockquote.mario-quote {
   opacity: 0.35;
 }
 
-.mario-ai-pane {
+.mario-mcp-pane {
   display: flex;
   flex-direction: column;
   height: 100%;
   overflow: hidden;
 }
 
-.mario-ai-header {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 10px 12px 8px;
-  border-bottom: 1px solid var(--mac-separator);
-}
-
-/* The model picker takes the row; reasoning effort sits at its end. */
-.mario-ai-models {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 6px;
-}
-.mario-ai-models__model {
-  width: 100%;
-}
-
-.mario-ai-scroll {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 10px;
-  overflow-y: auto;
-  padding: 12px;
-}
-
-.mario-ai-composer {
+.mario-mcp-header {
   display: flex;
   flex-direction: column;
   gap: 8px;
   padding: 10px 12px;
-  border-top: 1px solid var(--mac-separator);
-  background: var(--mac-window-bg);
+  border-bottom: 1px solid var(--mac-separator);
 }
 
-.mario-chat-msg {
-  border-radius: 7px;
-  padding: 8px 10px;
+.mario-mcp-title {
   font-size: 13px;
-  line-height: 20px;
+  font-weight: 600;
+  color: var(--mac-label-primary);
+}
+
+.mario-mcp-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 14px;
+  background: var(--mac-fill-tertiary);
+  color: var(--mac-label-secondary);
+}
+
+.mario-mcp-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--mac-label-tertiary);
+}
+
+.mario-mcp-pill--error {
+  color: var(--mac-accent-red);
+}
+
+.mario-mcp-pill--error .mario-mcp-dot {
+  background: var(--mac-accent-red);
+}
+
+.mario-mcp-error {
+  padding: 6px 8px;
+  border-radius: 6px;
+  border-left: 2px solid var(--mac-accent-red);
+  background: var(--mac-fill-quaternary);
+  color: var(--mac-accent-red);
+  font-size: 11px;
+  line-height: 15px;
   word-break: break-word;
 }
 
-/* The question in a grey bubble on the right; the reply as plain text, no bubble. */
-.mario-chat-msg--user {
-  align-self: flex-end;
-  max-width: 88%;
-  background: var(--mac-fill-tertiary);
-  color: var(--mac-label-primary);
-}
-
-.mario-chat-msg--assistant {
-  align-self: stretch;
-  padding: 0;
-  border-radius: 0;
-  background: transparent;
-  color: var(--mac-label-primary);
-}
-
-/* The highlighted passage the next question is about (Mario v1's "Asking About Your Highlight"). */
-.mario-ai-quote {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-  padding: 6px 4px 6px 10px;
-  border-left: 3px solid var(--mac-accent);
-  border-radius: 4px;
-  background: var(--mac-fill-quaternary);
-}
-.mario-ai-quote__text {
+.mario-mcp-scroll {
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-.mario-ai-quote__title {
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 14px;
-  color: var(--mac-label-secondary);
-}
-.mario-ai-quote__passage {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--mac-label-primary);
-}
-/* The same passage, quoted in the question it went with. */
-.mario-chat-quote {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  margin-bottom: 4px;
-  padding-left: 6px;
-  border-left: 2px solid var(--mac-separator);
-  color: var(--mac-label-secondary);
-  font-size: 12px;
-  line-height: 16px;
-}
-
-/* "Read the note", "Searched the web" — the steps before the model answers. */
-.mario-ai-steps {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin-bottom: 6px;
-}
-.mario-ai-step {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--mac-label-secondary);
-}
-.mario-ai-step > .mac-icon {
-  color: var(--mac-label-tertiary);
-}
-.mario-ai-step__label {
-  flex: none;
-  white-space: nowrap;
-}
-.mario-ai-step__detail {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--mac-label-tertiary);
-}
-
-/* Under every answer: when it was asked, then what can be done with it. */
-.mario-answer-actions {
-  display: flex;
-  align-items: center;
-  gap: 0;
-  margin: 6px -4px -4px 0;
-}
-.mario-answer-actions__meta {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 11px;
-  color: var(--mac-label-tertiary);
-}
-.mario-sources {
-  margin: 4px 0 0;
-  padding-left: 20px;
-  font-size: 12px;
-  line-height: 17px;
-}
-.mario-sources a {
-  color: var(--mac-accent);
-  text-decoration: none;
-}
-
-.mario-do-presets {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.mario-do-presets__buttons {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-/* A reply's reasoning, streamed in grey above the answer (as `ollama run` shows it). */
-.mario-live-thinking,
-.mario-thoughts {
-  margin-bottom: 6px;
-}
-.mario-live-thinking__status {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--mac-label-secondary);
-}
-.mario-thinking {
-  max-height: 220px;
-  margin: 4px 0 2px;
-  padding-left: 8px;
+  gap: 14px;
   overflow-y: auto;
-  border-left: 2px solid var(--mac-separator);
-  color: var(--mac-label-secondary);
-  font-size: 12px;
-  line-height: 17px;
-  word-break: break-word;
-}
-/* Reasoning is rendered Markdown, kept quieter than the answer. */
-.mario-thinking :is(h1, h2, h3, h4, h5, h6) {
-  margin: 6px 0 2px;
-  padding: 0;
-  border: 0;
-  font-size: 12px;
-}
-.mario-thinking p {
-  margin: 0 0 6px;
+  padding: 12px;
 }
 
-/* Lists in the AI panel: earlier questions, earlier instructions, saved quizzes. */
-.mario-ai-list-title {
-  margin: 8px 0 0;
+.mario-mcp-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mario-mcp-section__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.mario-mcp-section__title {
   font-size: 11px;
   font-weight: 600;
-  line-height: 14px;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
   color: var(--mac-label-secondary);
 }
-.mario-ai-item {
-  padding: 8px 0 6px;
-  border-top: 1px solid var(--mac-separator);
-}
-.mario-ai-item .mario-chat-msg {
-  margin-top: 6px;
-}
-.mario-ai-item__head {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-.mario-ai-item__title {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 17px;
+
+.mario-mcp-endpoint {
+  display: block;
+  padding: 6px 8px;
+  border: 1px solid var(--mac-separator);
+  border-radius: 6px;
+  background: var(--mac-fill-quaternary);
   color: var(--mac-label-primary);
-}
-.mario-ai-item__meta {
+  font-family: var(--mac-font-mono);
   font-size: 11px;
-  font-weight: 400;
-  line-height: 14px;
+  line-height: 16px;
+  word-break: break-all;
+  user-select: text;
+}
+
+.mario-mcp-inline-code {
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--mac-fill-quaternary);
+  color: var(--mac-label-primary);
+  font-family: var(--mac-font-mono);
+  font-size: 11px;
+  user-select: text;
+}
+
+.mario-mcp-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
   color: var(--mac-label-tertiary);
 }
-.mario-chat-quote--plain {
-  border-left-color: var(--mac-separator);
-  color: var(--mac-label-secondary);
-  opacity: 1;
+
+.mario-mcp-code {
+  margin: 0;
+  padding: 8px 10px;
+  overflow-x: auto;
+  border: 1px solid var(--mac-separator);
+  border-radius: 6px;
+  background: var(--mac-window-bg);
+  color: var(--mac-label-primary);
+  font-family: var(--mac-font-mono);
+  font-size: 11px;
+  line-height: 16px;
+  white-space: pre-wrap;
+  word-break: break-all;
+  user-select: text;
 }
-.mario-ai-rows {
+
+.mario-mcp-tools {
   display: flex;
   flex-direction: column;
+  gap: 6px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mario-mcp-tool {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 4px 6px;
+  border-radius: 5px;
+  background: var(--mac-fill-quaternary);
+}
+
+.mario-mcp-tool__name {
+  font-family: var(--mac-font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--mac-label-primary);
+}
+
+.mario-mcp-tool__desc {
+  font-size: 11px;
+  line-height: 15px;
+  color: var(--mac-label-secondary);
+}
+
+.mario-mcp-empty {
+  margin: 0;
+  font-size: 12px;
+  line-height: 17px;
+  color: var(--mac-label-tertiary);
+}
+
+.mario-mcp-activity {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.mario-ai-row {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 0;
-  border-top: 1px solid var(--mac-separator);
-}
-.mario-ai-row__open {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-  padding: 4px 6px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: start;
-  cursor: default;
-}
-/* The quiz on screen: the list's grey selection, as in a sidebar. */
-.mario-ai-row__open[aria-current='true'] {
-  background: var(--mac-fill-tertiary);
-}
-.mario-ai-row__open:focus-visible {
-  outline: 3px solid var(--mac-focus-color);
-  outline-offset: -1px;
-}
 
-/* A quiz being taken. */
-.mario-quiz {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.mario-quiz__head {
+.mario-mcp-activity__item {
   display: flex;
   flex-direction: column;
   gap: 2px;
-}
-.mario-quiz__title {
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 17px;
-}
-.mario-quiz__prompt {
-  margin: 0 0 8px;
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 17px;
-}
-.mario-quiz__result {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-  margin: 8px 0 0;
-  font-size: 12px;
-  line-height: 16px;
-}
-.mario-quiz__score {
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.mario-do-summary {
-  margin: 6px 0 0;
-  font-size: 13px;
-  line-height: 19px;
-}
-.mario-live-thinking__time {
-  color: var(--mac-label-tertiary);
-}
-
-/* AI answers: the same Markdown look as the page, a size down. */
-.mario-md-body > :first-child {
-  margin-top: 0;
-}
-.mario-md-body > :last-child {
-  margin-bottom: 0;
-}
-.mario-md-body p {
-  margin: 0 0 8px;
-}
-.mario-md-body :is(h1, h2, h3, h4, h5, h6) {
-  margin: 12px 0 6px;
-  font-weight: 600;
-  line-height: 1.25;
-}
-.mario-md-body h1 {
-  font-size: 17px;
-  padding-bottom: 0.3em;
-  border-bottom: 1px solid var(--mac-separator);
-}
-.mario-md-body h2 {
-  font-size: 15px;
-}
-.mario-md-body :is(h3, h4, h5, h6) {
-  font-size: 13px;
-}
-.mario-md-body :is(ul, ol) {
-  margin: 0 0 8px;
-  padding-left: 20px;
-}
-.mario-md-body li:has(> input[type='checkbox']) {
-  list-style: none;
-}
-.mario-md-body li > input[type='checkbox'] {
-  margin: 0 6px 0 -18px;
-  vertical-align: middle;
-}
-.mario-md-body a {
-  color: var(--mac-accent);
-  text-decoration: none;
-}
-.mario-md-body a:hover {
-  text-decoration: underline;
-}
-.mario-md-body code {
-  font-family: var(--mac-font-mono);
-  font-size: 12px;
-}
-.mario-md-body :not(pre) > code {
-  padding: 1px 4px;
-  border-radius: 4px;
-  background: var(--mac-fill-secondary);
-}
-.mario-md-body pre {
-  margin: 6px 0 8px;
-  padding: 8px 10px;
-  overflow-x: auto;
-  border: 1px solid var(--mac-separator);
-  border-radius: 6px;
-  background: var(--mac-window-bg);
-  line-height: 17px;
-}
-.mario-md-body blockquote {
-  margin: 0 0 8px;
-  padding: 0 0 0 10px;
-  border-left: 3px solid var(--mac-separator);
-  color: var(--mac-label-secondary);
-}
-.mario-md-body hr {
-  margin: 10px 0;
-  border: 0;
-  border-bottom: 2px solid var(--mac-separator);
-}
-.mario-md-body table {
-  margin: 0 0 8px;
-  border-collapse: collapse;
-  font-size: 12px;
-}
-.mario-md-body :is(th, td) {
-  padding: 3px 8px;
-  border: 1px solid var(--mac-separator);
-}
-.mario-md-body th {
-  background: var(--mac-fill-quaternary);
-  font-weight: 600;
-}
-.mario-md-body img {
-  max-width: 100%;
-}
-.mario-md-body .mario-math-display {
-  margin: 0 0 8px;
-  overflow-x: auto;
-}
-
-/* Agent ("Do" tab) action steps */
-.mario-agent-step {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
   padding: 6px 8px;
   border: 1px solid var(--mac-separator);
   border-radius: 6px;
   background: var(--mac-window-bg);
-  font-size: 12px;
-  line-height: 17px;
 }
 
-/* ── Model bar: the live activity line (Mario v1's second row) ─────────────── */
-.mario-ai-activity {
+.mario-mcp-activity__row {
   display: flex;
   align-items: center;
   gap: 6px;
   min-width: 0;
-  margin-top: -2px;
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--mac-label-secondary);
 }
-.mario-ai-activity__text {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.mario-ai-activity__time {
+
+.mario-mcp-badge {
   flex: none;
-  color: var(--mac-label-tertiary);
-  font-variant-numeric: tabular-nums;
+  padding: 1px 4px;
+  border-radius: 4px;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
 }
-.mario-ai-activity--failed {
+
+.mario-mcp-badge--ok {
+  background: rgba(52, 199, 89, 0.16);
+  color: #34c759;
+}
+
+.mario-mcp-badge--err {
+  background: rgba(255, 59, 48, 0.16);
   color: var(--mac-accent-red);
 }
 
-/* Forms inside the AI panel sit in the panel's own padding. */
-.mario-ai-scroll .mac-form.mario-quiz-setup,
-.mario-ai-scroll .mac-form.mario-do-options {
-  padding: 0;
-}
-
-/* ── Quiz: essays, marking and the marked paper ────────────────────────────── */
-.mario-quiz__prompt {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-}
-.mario-quiz__number {
-  flex: none;
-  color: var(--mac-label-secondary);
-}
-.mario-quiz__prompt > .mac-caption-1 {
-  flex: none;
-  white-space: nowrap;
-}
-.mario-quiz__mark {
-  flex: none;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-.mario-quiz__banner .mario-quiz__banner-row {
-  display: flex;
-  align-items: baseline;
-  gap: 4px;
-  margin-bottom: 8px;
-}
-.mario-quiz__banner-mark {
-  font-size: 26px;
-  font-weight: 700;
-  line-height: 32px;
-  font-variant-numeric: tabular-nums;
-}
-.mario-quiz__banner-of {
-  font-size: 15px;
-  color: var(--mac-label-secondary);
-}
-.mario-quiz__banner-pct {
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--mac-label-secondary);
-  font-variant-numeric: tabular-nums;
-}
-.mario-quiz__note {
-  margin: 8px 0 0;
-}
-.mario-quiz__essay-answer {
-  padding: 8px 9px;
-  border-radius: 6px;
-  background: var(--mac-fill-quaternary);
-  color: var(--mac-label-secondary);
-  font-size: 12px;
-  line-height: 17px;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.mario-quiz__feedback {
-  margin: 8px 0 0;
-  font-size: 12px;
-  line-height: 17px;
-  color: var(--mac-label-secondary);
-}
-.mario-quiz__rubric {
-  margin: 8px 0;
-  padding: 0;
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.mario-quiz__rubric-line {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-  font-size: 12px;
-  line-height: 17px;
-}
-.mario-quiz__rubric-line > .mac-icon,
-.mario-quiz__rubric-line > span:first-child {
-  flex: none;
-  margin-top: 1px;
-}
-.mario-quiz__question .mac-textarea {
-  width: 100%;
-  box-sizing: border-box;
-}
-.mario-quiz__marking {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.mario-essay-sheet {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  width: min(640px, 70vw);
-}
-.mario-essay-sheet .mac-textarea {
-  width: 100%;
-  box-sizing: border-box;
-}
-
-/* ── Do: the plan, before anything is written ──────────────────────────────── */
-.mario-plan-preview {
-  margin-top: 8px;
-}
-.mario-plan-preview__title {
-  margin: 0 0 6px;
-  font-size: 13px;
-  font-weight: 600;
-}
-.mario-plan-preview__list {
-  margin: 0 0 10px;
-  padding: 0;
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.mario-plan-preview__item {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-  font-size: 12px;
-  line-height: 17px;
-  color: var(--mac-label-secondary);
-}
-.mario-plan-preview__item > span:first-child {
-  flex: none;
-  margin-top: 1px;
-}
-
-/* ── Inline Ask: the box in the page after the caret's line ────────────────── */
-.mario-doc > .mario-inline-ask-host {
-  margin: 10px 0 14px;
-  font-family: var(--mac-font);
-  font-size: 13px;
-  line-height: 18px;
-  white-space: normal;
-  cursor: auto;
-  user-select: text;
-}
-.mario-inline-ask {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 2px 0 2px 14px;
-  border-left: 2px solid var(--mac-accent);
-}
-.mario-inline-ask__head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-.mario-inline-ask__head > .mac-icon {
-  color: var(--mac-accent);
-}
-.mario-inline-ask__name {
-  font-weight: 600;
-  color: var(--mac-label-primary);
-}
-.mario-inline-ask__meta {
+.mario-mcp-activity__name {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
-  color: var(--mac-label-secondary);
-}
-.mario-inline-ask__quote {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  padding-left: 8px;
-  border-left: 2px solid var(--mac-separator);
-  font-size: 12px;
-  color: var(--mac-label-secondary);
-}
-.mario-inline-ask__run {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.mario-inline-ask__question {
-  margin: 0;
-  font-weight: 600;
+  font-family: var(--mac-font-mono);
+  font-size: 11px;
   color: var(--mac-label-primary);
 }
-.mario-inline-ask__run .mario-md-body {
-  font-size: 14px;
-  line-height: 21px;
-}
-.mario-inline-ask__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.mario-inline-ask__composer {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.mario-inline-ask__composer .mac-textfield {
-  flex: 1;
-  min-width: 0;
-}
-.mario-inline-ask__hint {
+
+.mario-mcp-activity__time {
   flex: none;
+  font-size: 10px;
   color: var(--mac-label-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+
+.mario-mcp-activity__summary {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--mac-label-secondary);
 }
 
 /* ── A part of the window that failed, without the rest of it ──────────────── */

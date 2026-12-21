@@ -4,10 +4,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  AiArtifactData,
   CanvasWidth,
-  LlmProviderConfig,
   MarioThemeMode,
+  McpServerConfig,
   PageContent,
   RecentSelectionState,
   SettingsState,
@@ -107,7 +106,6 @@ export class SharedPreferencesStore {
       holdToRecord: Boolean(this.get('mario.holdToRecord', false)),
       voiceLocale: String(this.get('mario.voiceLocale', 'en_US')),
       offlineMode: Boolean(this.get('mario.offlineMode', false)),
-      askOnHighlight: Boolean(this.get('mario.askOnHighlight', true)),
       recentSelection: this.loadRecentSelection(),
     };
   }
@@ -121,7 +119,6 @@ export class SharedPreferencesStore {
     this.set('mario.holdToRecord', next.holdToRecord);
     this.set('mario.voiceLocale', next.voiceLocale);
     this.set('mario.offlineMode', next.offlineMode);
-    this.set('mario.askOnHighlight', next.askOnHighlight);
     if (next.recentSelection !== undefined) {
       this.saveRecentSelection(next.recentSelection);
     }
@@ -139,24 +136,35 @@ export class SharedPreferencesStore {
     return normalized;
   }
 
-  loadAiProviders(): { providers: LlmProviderConfig[]; activeId: string | null } {
-    const raw = this.get<string>('mario.ai.providers', '[]');
-    let providers: LlmProviderConfig[] = [];
-    try {
-      const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
-      if (Array.isArray(parsed)) {
-        providers = parsed as LlmProviderConfig[];
-      }
-    } catch {
-      providers = [];
+  loadMcpConfig(): McpServerConfig {
+    const enabled = Boolean(this.get('mario.mcp.enabled', true));
+    const rawPort = Number(this.get('mario.mcp.port', 48120));
+    const port =
+      Number.isFinite(rawPort) && Number.isInteger(rawPort)
+        ? Math.min(65535, Math.max(1024, rawPort))
+        : 48120;
+    const requireAuth = Boolean(this.get('mario.mcp.requireAuth', false));
+    let authToken = String(this.get('mario.mcp.authToken', '') ?? '').trim();
+    if (!authToken) {
+      authToken = crypto.randomBytes(24).toString('hex');
+      this.set('mario.mcp.authToken', authToken);
     }
-    const activeId = this.get<string | null>('mario.ai.activeProvider', null);
-    return { providers, activeId };
+    return { enabled, port, requireAuth, authToken };
   }
 
-  saveAiProviders(providers: LlmProviderConfig[], activeId: string | null): void {
-    this.set('mario.ai.providers', JSON.stringify(providers));
-    this.set('mario.ai.activeProvider', activeId);
+  saveMcpConfig(next: McpServerConfig): McpServerConfig {
+    const rawPort = Number(next.port);
+    const port = Number.isFinite(rawPort)
+      ? Math.min(65535, Math.max(1024, Math.trunc(rawPort)))
+      : 48120;
+    const existingToken = String(this.get('mario.mcp.authToken', '') ?? '').trim();
+    const authToken =
+      next.authToken?.trim() || existingToken || crypto.randomBytes(24).toString('hex');
+    this.set('mario.mcp.enabled', Boolean(next.enabled));
+    this.set('mario.mcp.port', port);
+    this.set('mario.mcp.requireAuth', Boolean(next.requireAuth));
+    this.set('mario.mcp.authToken', authToken);
+    return this.loadMcpConfig();
   }
 }
 
@@ -491,75 +499,5 @@ export class AssetCache {
     idx.hashes[sha256] = driveId;
     this.writeIndex(idx);
     return full;
-  }
-}
-
-// ── AiArtifactStore & User Skills Loader ────────────────────────────────────
-
-export class AiArtifactStore {
-  private get dir(): string {
-    const d = path.join(getSupportDir(), 'ai_artifacts');
-    fs.mkdirSync(d, { recursive: true });
-    return d;
-  }
-
-  private filePath(notebookId: string): string {
-    return path.join(this.dir, `${safeFilename(notebookId)}.json`);
-  }
-
-  read(notebookId: string): AiArtifactData {
-    try {
-      const p = this.filePath(notebookId);
-      if (!fs.existsSync(p)) {
-        return { askHistory: [], doHistory: [], quizzes: [] };
-      }
-      const parsed = JSON.parse(fs.readFileSync(p, 'utf8'));
-      return {
-        askHistory: Array.isArray(parsed?.askHistory) ? parsed.askHistory : [],
-        doHistory: Array.isArray(parsed?.doHistory) ? parsed.doHistory : [],
-        quizzes: Array.isArray(parsed?.quizzes) ? parsed.quizzes : [],
-      };
-    } catch {
-      return { askHistory: [], doHistory: [], quizzes: [] };
-    }
-  }
-
-  write(notebookId: string, data: AiArtifactData): void {
-    atomicWriteFile(this.filePath(notebookId), JSON.stringify(data, null, 2));
-  }
-
-  forgetPage(notebookId: string, pageId: string): void {
-    const cur = this.read(notebookId);
-    this.write(notebookId, {
-      askHistory: cur.askHistory.filter((x) => x.pageId !== pageId),
-      doHistory: cur.doHistory.filter((x) => x.pageId !== pageId),
-      quizzes: cur.quizzes.filter((x) => x.pageId !== pageId),
-    });
-  }
-
-  forgetNotebook(notebookId: string): void {
-    try {
-      const p = this.filePath(notebookId);
-      if (fs.existsSync(p)) fs.unlinkSync(p);
-    } catch {
-      // ignore
-    }
-  }
-}
-
-export function loadUserSkills(): string[] {
-  try {
-    const skillsDir = path.join(getSupportDir(), 'skills');
-    if (!fs.existsSync(skillsDir)) return [];
-    const files = fs
-      .readdirSync(skillsDir)
-      .filter((f) => f.endsWith('.md'))
-      .sort();
-    return files.map((f) => {
-      const content = fs.readFileSync(path.join(skillsDir, f), 'utf8');
-      return content.slice(0, 6000);
-    });
-  } catch {
-    return [];
   }
 }

@@ -15,7 +15,6 @@ import {
   WindowMain,
 } from './macos/macos';
 import type {
-  AiCommand,
   AuthUser,
   CollaboratorRole,
   Notebook,
@@ -48,7 +47,7 @@ import {
 } from './components/MacSidebarNav';
 import { MacBrowserTable } from './components/MacBrowserTable';
 import { BlockEditor } from './components/BlockEditor';
-import { AiInspectorPanel } from './components/AiInspectorPanel';
+import { McpInspectorPanel } from './components/McpInspectorPanel';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import {
   SettingsWindow,
@@ -134,9 +133,7 @@ export function App() {
 
   // Navigation selection
   const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [inspectorOpen, setInspectorOpen] = useState(
-    () => window.innerWidth >= INSPECTOR_MIN_WINDOW_WIDTH,
-  );
+  const [inspectorOpen, setInspectorOpen] = useState(false);
   // Like a Mac split view, the inspector gives way first when the window gets
   // narrow; it comes back only when the user shows it again.
   useEffect(() => {
@@ -197,10 +194,6 @@ export function App() {
   const [saveStatus, setSaveStatus] = useState<'saved' | 'saving' | 'dirty'>(
     'saved',
   );
-  const [rawHtmlOverride, setRawHtmlOverride] = useState<string | null>(null);
-  // A highlighted passage the next question is about, and the editor's AI slash commands.
-  const [aiQuote, setAiQuote] = useState<string | null>(null);
-  const [aiCommand, setAiCommand] = useState<AiCommand | null>(null);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Sheets & Alerts
@@ -437,6 +430,42 @@ export function App() {
     selectedPageId,
   ]);
 
+  // Sync active selection to main process for MCP get_active_page
+  useEffect(() => {
+    if (!user) return;
+    void window.mario.page.setActiveSelection({
+      notebookId: selectedNotebookId,
+      sectionId: selectedSectionId,
+      pageId: selectedPageId,
+    });
+  }, [user, selectedNotebookId, selectedSectionId, selectedPageId]);
+
+  // Live updates triggered by external MCP clients
+  useEffect(() => {
+    if (!user) return;
+    const offChanged = window.mario.page.onChanged((ev) => {
+      if (ev.pageId === selectionRef.current.pageId) {
+        if (saveTimerRef.current) {
+          clearTimeout(saveTimerRef.current);
+          saveTimerRef.current = null;
+        }
+        setPageContent(ev.content);
+        setContentPageId(ev.pageId);
+        setSaveStatus('saved');
+      }
+    });
+    const offNavigate = window.mario.page.onNavigate((ev) => {
+      setSelectedNotebookId(ev.notebookId);
+      setSelectedSectionId(ev.sectionId);
+      setSelectedPageId(ev.pageId);
+      setActivePlace('page');
+    });
+    return () => {
+      offChanged();
+      offNavigate();
+    };
+  }, [user]);
+
   // Load page content whenever selectedPageId changes
   useEffect(() => {
     if (!selectedPage) {
@@ -444,8 +473,6 @@ export function App() {
       return;
     }
     let cancelled = false;
-    setRawHtmlOverride(null);
-    setAiQuote(null);
     window.mario.page
       .loadContent(
         selectedPage.id,
@@ -648,7 +675,7 @@ export function App() {
         return;
       }
 
-      // Toggle AI Assistant Inspector: Ctrl + \ or Ctrl + J
+      // Toggle MCP Server Inspector: Ctrl + \ or Ctrl + J
       if (k === '\\' || (k === 'j' && !e.shiftKey && !e.altKey)) {
         e.preventDefault();
         setInspectorOpen((v) => !v);
@@ -1002,8 +1029,8 @@ export function App() {
             />
 
             <ToolbarButton
-              icon="sidebar-right"
-              label="Toggle AI Assistant (Ctrl+\)"
+              icon="cpu"
+              label="Toggle MCP Server (Ctrl+\)"
               pressed={inspectorOpen}
               onClick={() => setInspectorOpen((v) => !v)}
             />
@@ -1029,25 +1056,10 @@ export function App() {
                 onZoomChange={setZoom}
                 spellcheck={settings.spellCheck}
                 saveStatus={saveStatus}
-                rawHtmlOverride={rawHtmlOverride}
-                onClearHtmlOverride={() => setRawHtmlOverride(null)}
                 onExportMarkdown={() => handleExportMarkdown()}
                 onExportPdf={() => handleExportPdf()}
                 onOpenShare={() => setShareDialogOpen(true)}
                 canvasWidth={settings.canvasWidth}
-                onHighlight={(text) => {
-                  // Settings ▸ "Ask AI on Text Highlight": a held highlight opens Ask about it.
-                  if (!settings.askOnHighlight) return;
-                  setAiQuote(text);
-                  setInspectorOpen(true);
-                }}
-                onAiCommand={(command) => {
-                  setAiCommand({ ...command, nonce: Date.now() });
-                  setInspectorOpen(true);
-                }}
-                notebookId={selectedNotebook?.id}
-                pageId={selectedPage.id}
-                onPreviewHtml={setRawHtmlOverride}
               />
             ) : (
               <MacBrowserTable
@@ -1091,78 +1103,12 @@ export function App() {
             )}
 
             {inspectorOpen && (
-              <ErrorBoundary resetKey={selectedNotebook?.id} title="The AI panel ran into a problem">
-                <AiInspectorPanel
-                  notebook={selectedNotebook}
-                  section={selectedSection}
-                  page={selectedPage}
-                  pageContent={pageContent}
-                  notebooks={tree.notebooks}
-                  sectionsByNotebook={tree.sectionsByNotebook}
-                  pagesByKey={tree.pagesBySection}
-                  onPageContentChange={handlePageContentChange}
-                  onRenameCurrentPage={handleTitleChange}
-                  onOpenPage={(nbId, secId, pgId) => {
-                    setSelectedNotebookId(nbId);
-                    setSelectedSectionId(secId);
-                    setSelectedPageId(pgId);
-                    setActivePlace('page');
-                  }}
-                  onCreateNotebook={async (name, colorIdx) => {
-                    const nb = await window.mario.tree.createNotebook(
-                      name,
-                      colorIdx,
-                    );
-                    const snap = await window.mario.tree.getSnapshot();
-                    setTree(snap);
-                    return nb;
-                  }}
-                  onRenameNotebook={async (nb, newName) => {
-                    await window.mario.tree.updateNotebook({
-                      ...nb,
-                      name: newName,
-                    });
-                    const snap = await window.mario.tree.getSnapshot();
-                    setTree(snap);
-                  }}
-                  onDeleteNotebook={async (nbId) => {
-                    await window.mario.tree.deleteNotebook(nbId);
-                    const snap = await window.mario.tree.getSnapshot();
-                    applyTreeSelection(snap, false);
-                  }}
-                  onCreateSection={async (nbId, name) => {
-                    const sec = await window.mario.tree.createSection(nbId, name);
-                    const snap = await window.mario.tree.getSnapshot();
-                    setTree(snap);
-                    return sec;
-                  }}
-                  onRenameSection={async (sec, newName) => {
-                    await window.mario.tree.updateSection({
-                      ...sec,
-                      name: newName,
-                    });
-                    const snap = await window.mario.tree.getSnapshot();
-                    setTree(snap);
-                  }}
-                  onDeleteSection={async (nbId, secId) => {
-                    await window.mario.tree.deleteSection(nbId, secId);
-                    const snap = await window.mario.tree.getSnapshot();
-                    applyTreeSelection(snap, true);
-                  }}
-                  onCreatePage={handleCreatePage}
-                  onDeletePage={async (nbId, secId, pgId) => {
-                    await window.mario.tree.deletePage(nbId, secId, pgId);
-                    const snap = await window.mario.tree.getSnapshot();
-                    applyTreeSelection(snap, true);
-                  }}
-                  onSetRawHtmlOverride={setRawHtmlOverride}
-                  onOpenAiSettings={() => {
-                    setSettingsInitialPane('ai');
+              <ErrorBoundary title="The MCP panel ran into a problem">
+                <McpInspectorPanel
+                  onOpenMcpSettings={() => {
+                    setSettingsInitialPane('mcp');
                     setSettingsOpen(true);
                   }}
-                  quote={aiQuote}
-                  onClearQuote={() => setAiQuote(null)}
-                  command={aiCommand}
                 />
               </ErrorBoundary>
             )}
@@ -1559,9 +1505,6 @@ export function App() {
           await window.mario.auth.signOut();
           setSettingsOpen(false);
           setUser(null);
-        }}
-        onProvidersChanged={() => {
-          // Triggers AI panel refresh on next open
         }}
       />
     </>

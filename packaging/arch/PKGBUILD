@@ -2,7 +2,7 @@
 pkgname=mario
 pkgver=2.0.1
 pkgrel=1
-pkgdesc="Mario — an Electron + React macOS 27 desktop notes & AI agent app with local-first Drive sync"
+pkgdesc="Mario — an Electron + React macOS 27 desktop notes & MCP server app with local-first Drive sync"
 arch=('x86_64')
 url="https://github.com/tdulshan3/mario"
 license=('custom')

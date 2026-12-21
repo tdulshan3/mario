@@ -16,7 +16,6 @@ import {
   DEMO_SECTIONS,
 } from '../src/shared/demo-data';
 import {
-  AiArtifactStore,
   AssetCache,
   atomicWriteFile,
   getSupportDir,
@@ -91,7 +90,6 @@ export class SyncEngine {
   private readonly drive: DriveRestClient;
   private readonly pageCache: PageContentCache;
   private readonly assetCache: AssetCache;
-  private readonly aiArtifacts: AiArtifactStore;
   private readonly onTreeChanged: () => void;
 
   private indexKeys: Record<string, unknown[]> = {};
@@ -114,7 +112,6 @@ export class SyncEngine {
     drive: DriveRestClient;
     pageCache: PageContentCache;
     assetCache: AssetCache;
-    aiArtifacts: AiArtifactStore;
     onTreeChanged: () => void;
   }) {
     this.auth = opts.auth;
@@ -122,7 +119,6 @@ export class SyncEngine {
     this.drive = opts.drive;
     this.pageCache = opts.pageCache;
     this.assetCache = opts.assetCache;
-    this.aiArtifacts = opts.aiArtifacts;
     this.onTreeChanged = opts.onTreeChanged;
 
     if (this.auth.isDemo()) {
@@ -568,7 +564,6 @@ export class SyncEngine {
       (this.indexKeys[`notebooks:${uid}`] ?? []) as Notebook[]
     ).filter((n) => n.id !== notebookId);
     delete this.indexKeys[`sections:${notebookId}`];
-    this.aiArtifacts.forgetNotebook(notebookId);
     this.saveIndex();
 
     this.cancelPendingFor(docIdsToCancel);
@@ -639,7 +634,6 @@ export class SyncEngine {
       this.pendingPages.set(pg.id, { model: null });
       this.pageCache.evict(`local:${pg.id}`);
       if (pg.driveFileId) this.pageCache.evict(pg.driveFileId);
-      this.aiArtifacts.forgetPage(notebookId, pg.id);
     }
 
     this.pendingSections.set(sectionId, { model: null });
@@ -777,7 +771,6 @@ export class SyncEngine {
     );
     this.pageCache.evict(`local:${pageId}`);
     if (fileId) this.pageCache.evict(fileId);
-    this.aiArtifacts.forgetPage(notebookId, pageId);
     this.saveIndex();
 
     this.cancelPendingFor(new Set([pageId]));

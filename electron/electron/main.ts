@@ -1,14 +1,12 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, shell, Tray, nativeImage } from 'electron';
 import { execFile } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  AiArtifactData,
   CollaboratorRole,
-  LlmEffort,
-  LlmProviderConfig,
-  LlmProviderKind,
+  McpServerConfig,
   Notebook,
   NotePage,
   PageContent,
@@ -18,19 +16,18 @@ import {
 } from '../src/shared/types';
 import { normalizeRecentSelection } from '../src/shared/recent-selection';
 import {
-  AiArtifactStore,
   APP_ID,
   AssetCache,
   atomicWriteFile,
   KeyringStore,
-  loadUserSkills,
   PageContentCache,
   SharedPreferencesStore,
 } from './storage';
 import { AuthServiceMain } from './auth';
 import { DriveRestClient, FirestoreRestClient } from './cloud';
 import { SyncEngine } from './sync';
-import { AiServiceMain } from './ai';
+import { McpHttpServer } from './mcp-server';
+import type { ActiveSelection } from './mcp-tools';
 
 const isDemo =
   process.env.MARIO_DEMO === 'true' ||
@@ -48,34 +45,16 @@ const prefs = new SharedPreferencesStore();
 const keyring = new KeyringStore();
 const pageCache = new PageContentCache();
 const assetCache = new AssetCache();
-const aiArtifacts = new AiArtifactStore();
 const auth = new AuthServiceMain(keyring, isDemo);
 const firestore = new FirestoreRestClient(auth);
 const drive = new DriveRestClient(auth);
-const aiService = new AiServiceMain(prefs, keyring);
 
-// AI requests in flight per window, so Stop in the AI panel can cancel them.
-type IpcSender = { id: number; isDestroyed(): boolean; send(channel: string, ...args: unknown[]): void };
-const senderOf = (event: unknown) => (event as { sender: IpcSender }).sender;
-// A request's channel ("panel", "inline") lets one Stop leave the other running.
-type AiRequest = { controller: AbortController; channel: string };
-const aiRequests = new Map<number, Set<AiRequest>>();
-async function withAbort<T>(
-  event: unknown,
-  run: (signal: AbortSignal) => Promise<T>,
-  channel = 'panel',
-): Promise<T> {
-  const id = senderOf(event).id;
-  const request: AiRequest = { controller: new AbortController(), channel };
-  const running = aiRequests.get(id) ?? new Set<AiRequest>();
-  running.add(request);
-  aiRequests.set(id, running);
-  try {
-    return await run(request.controller.signal);
-  } finally {
-    running.delete(request);
-  }
-}
+const initialRecent = prefs.loadRecentSelection();
+let activeSelection: ActiveSelection = {
+  notebookId: initialRecent.notebookId,
+  sectionId: initialRecent.sectionId,
+  pageId: initialRecent.pageId,
+};
 
 function getMinerUBinary(): string {
   const custom = process.env.MARIO_MINERU_PATH;
@@ -152,6 +131,7 @@ function runMinerUOnFile(
 
 let mainWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
+let mcpServer: McpHttpServer | null = null;
 
 const syncEngine = new SyncEngine({
   auth,
@@ -159,10 +139,64 @@ const syncEngine = new SyncEngine({
   drive,
   pageCache,
   assetCache,
-  aiArtifacts,
   onTreeChanged: () => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send('tree:changed', syncEngine.getTreeSnapshot());
+    }
+    mcpServer?.notifyResourcesChanged();
+  },
+});
+
+mcpServer = new McpHttpServer({
+  config: prefs.loadMcpConfig(),
+  backend: {
+    getTreeSnapshot: () => syncEngine.getTreeSnapshot(),
+    getActiveSelection: () => ({ ...activeSelection }),
+    createNotebook: (name, colorIndex) => syncEngine.createNotebook(name, colorIndex),
+    updateNotebook: (nb) => syncEngine.updateNotebook(nb),
+    deleteNotebook: (notebookId) => syncEngine.deleteNotebook(notebookId),
+    createSection: (notebookId, name, colorIndex) =>
+      syncEngine.createSection(notebookId, name, colorIndex),
+    updateSection: (sec) => syncEngine.updateSection(sec),
+    deleteSection: (notebookId, sectionId) =>
+      syncEngine.deleteSection(notebookId, sectionId),
+    createPage: (notebookId, sectionId, title, initialContent) =>
+      syncEngine.createPage(notebookId, sectionId, title, initialContent),
+    updatePage: (page) => syncEngine.updatePage(page),
+    deletePage: (notebookId, sectionId, pageId) =>
+      syncEngine.deletePage(notebookId, sectionId, pageId),
+    loadPageContent: (pageId, driveFileId, title) =>
+      syncEngine.loadPageContent(pageId, driveFileId, title),
+    savePageContent: (pageId, driveFileId, content) =>
+      syncEngine.savePageContent(pageId, driveFileId, content),
+    syncNow: async () => {
+      await syncEngine.flushOutbox();
+      return syncEngine.refreshFromServer();
+    },
+    notifyPageUpdated: (event) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('page:changed', event);
+      }
+    },
+    notifyNavigateToPage: (event) => {
+      activeSelection = {
+        notebookId: event.notebookId,
+        sectionId: event.sectionId,
+        pageId: event.pageId,
+      };
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('page:navigate', event);
+      }
+    },
+  },
+  onStatusChanged: (status) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('mcp:statusChanged', status);
+    }
+  },
+  onActivity: (entry) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('mcp:activity', entry);
     }
   },
 });
@@ -595,144 +629,42 @@ function registerIpcHandlers(): void {
   });
   ipcMain.handle('settings:loadRecent', () => prefs.loadRecentSelection());
   ipcMain.handle('settings:saveRecent', (_, recent: RecentSelectionState) => {
-    if (isDemo) return normalizeRecentSelection(recent);
+    const normalized = normalizeRecentSelection(recent);
+    activeSelection = {
+      notebookId: normalized.notebookId,
+      sectionId: normalized.sectionId,
+      pageId: normalized.pageId,
+    };
+    if (isDemo) return normalized;
     return prefs.saveRecentSelection(recent);
   });
-
-  // AI & Agent
-  ipcMain.handle('ai:getProviders', () => aiService.getProvidersState());
-  ipcMain.handle(
-    'ai:saveProvider',
-    (
-      _,
-      config: LlmProviderConfig,
-      apiKey?: string | null,
-      setActive?: boolean,
-    ) => aiService.saveProvider(config, apiKey, setActive),
-  );
-  ipcMain.handle('ai:deleteProvider', (_, id: string) =>
-    aiService.deleteProvider(id),
-  );
-  ipcMain.handle('ai:setActiveProvider', (_, id: string) =>
-    aiService.setActiveProvider(id),
-  );
-  ipcMain.handle(
-    'ai:setProviderModel',
-    (_, id: string, model: string, effort?: LlmEffort) =>
-      aiService.setProviderModel(id, model, effort),
-  );
-  ipcMain.handle(
-    'ai:setSerperConfig',
-    (_, apiKey: string | null, enabled: boolean) =>
-      aiService.setSerperConfig(apiKey, enabled),
-  );
-  ipcMain.handle(
-    'ai:listModels',
-    (
-      _,
-      config: {
-        id?: string;
-        kind: LlmProviderKind;
-        baseUrl: string;
-        apiKey?: string;
-      },
-    ) => aiService.listModelsForProvider(config),
-  );
-  ipcMain.handle('ai:discoverLocal', () => aiService.discoverLocalEndpoints());
-  type ChatOpts = {
-    systemPrompt: string;
-    userPrompt: string;
-    temperature?: number;
-    effort?: LlmEffort;
-    channel?: string;
-  };
-  ipcMain.handle('ai:chat', (event, opts: ChatOpts) =>
-    withAbort(event, (signal) => aiService.chatCompletion({ ...opts, signal })),
-  );
-  ipcMain.handle(
-    'ai:chatStream',
-    (event, requestId: string, { channel, ...opts }: ChatOpts) =>
-      withAbort(
-        event,
-        (signal) =>
-          aiService.chatStream({
-            ...opts,
-            thinkingBudget: aiService.thinkingBudget('chat'),
-            signal,
-            onDelta: (delta) => {
-              const sender = senderOf(event);
-              if (!sender.isDestroyed()) sender.send('ai:chatDelta', requestId, delta);
-            },
-          }),
-        channel,
-      ),
-  );
-  ipcMain.handle(
-    'ai:structured',
-    (
-      event,
-      opts: {
-        schemaName: string;
-        schema: Record<string, unknown>;
-        systemPrompt: string;
-        userPrompt: string;
-        temperature?: number;
-      },
-    ) => withAbort(event, (signal) => aiService.completeStructured({ ...opts, signal })),
-  );
-  ipcMain.handle(
-    'ai:structuredStream',
-    (
-      event,
-      requestId: string,
-      {
-        channel,
-        ...opts
-      }: {
-        schemaName: string;
-        schema: Record<string, unknown>;
-        systemPrompt: string;
-        userPrompt: string;
-        temperature?: number;
-        channel?: string;
-      },
-    ) =>
-      withAbort(
-        event,
-        (signal) =>
-          aiService.completeStructuredStream({
-            ...opts,
-            signal,
-            onDelta: (delta) => {
-              const sender = senderOf(event);
-              if (!sender.isDestroyed()) sender.send('ai:chatDelta', requestId, delta);
-            },
-          }),
-        channel,
-      ),
-  );
-  // Stop: cancel this window's AI requests on one channel, or all of them.
-  ipcMain.handle('ai:abort', (event, channel?: string) => {
-    let stopped = 0;
-    aiRequests.get(senderOf(event).id)?.forEach((r) => {
-      if (channel && r.channel !== channel) return;
-      r.controller.abort();
-      stopped++;
-    });
-    return stopped;
+  ipcMain.handle('app:setActiveSelection', (_, sel: ActiveSelection) => {
+    activeSelection = {
+      notebookId: sel?.notebookId ?? null,
+      sectionId: sel?.sectionId ?? null,
+      pageId: sel?.pageId ?? null,
+    };
   });
-  ipcMain.handle('ai:webSearch', (_, query: string) =>
-    aiService.webSearch(query),
-  );
-  ipcMain.handle('ai:getUserSkills', () => loadUserSkills());
-  ipcMain.handle('ai:readArtifacts', (_, notebookId: string) =>
-    aiArtifacts.read(notebookId),
-  );
-  ipcMain.handle(
-    'ai:writeArtifacts',
-    (_, notebookId: string, data: AiArtifactData) =>
-      aiArtifacts.write(notebookId, data),
-  );
+
+  // MCP Server
+  ipcMain.handle('mcp:getStatus', () => mcpServer!.getStatus());
+  ipcMain.handle('mcp:getConfig', () => prefs.loadMcpConfig());
+  ipcMain.handle('mcp:updateConfig', async (_, next: McpServerConfig) => {
+    const saved = prefs.saveMcpConfig(next);
+    return await mcpServer!.reconfigure(saved);
+  });
+  ipcMain.handle('mcp:regenerateToken', async () => {
+    const current = prefs.loadMcpConfig();
+    const saved = prefs.saveMcpConfig({
+      ...current,
+      authToken: crypto.randomBytes(24).toString('hex'),
+    });
+    return await mcpServer!.reconfigure(saved);
+  });
+  ipcMain.handle('mcp:getActivity', () => mcpServer!.getActivity());
+  ipcMain.handle('mcp:clearActivity', () => {
+    mcpServer!.clearActivity();
+  });
 
   // Export (Markdown & Native Chromium PDF)
   ipcMain.handle(
@@ -796,6 +728,7 @@ function registerIpcHandlers(): void {
 app.whenReady().then(() => {
   registerIpcHandlers();
   createMainWindow();
+  void mcpServer?.start();
 
   const screenshotDir = process.env.MARIO_SCREENSHOT_DIR;
   if (screenshotDir && mainWindow) {
@@ -806,25 +739,25 @@ app.whenReady().then(() => {
         await sleep(1600);
         if (!mainWindow || mainWindow.isDestroyed()) return;
 
-        // 1. Main editor + AI Ask tab (Dark mode)
+        // 1. Main editor (Dark mode)
         const shot1 = await mainWindow.webContents.capturePage();
         fs.writeFileSync(path.join(screenshotDir, '01-editor-dark.png'), shot1.toPNG());
 
-        // 2. Click "Newton's Laws of Motion" in sidebar and "Do" tab in AI panel
+        // 2. Click "Newton's Laws of Motion" in sidebar and open MCP Server inspector
         await mainWindow.webContents.executeJavaScript(`
           (() => {
             const btns = Array.from(document.querySelectorAll('button'));
             const newtonBtn = btns.find(el => el.textContent && el.textContent.includes("Newton's Laws"));
             if (newtonBtn) newtonBtn.click();
-            const doRadio = document.querySelector('input[type="radio"][value="do"]');
-            if (doRadio) doRadio.click();
+            const mcpBtn = document.querySelector('button[title*="MCP Server"]');
+            if (mcpBtn) mcpBtn.click();
           })()
         `);
         await sleep(700);
         const shot2 = await mainWindow.webContents.capturePage();
         fs.writeFileSync(path.join(screenshotDir, '02-blocks-scrolled.png'), shot2.toPNG());
 
-        // 3. Open Settings modal and switch to AI & Models tab
+        // 3. Open Settings modal and switch to MCP Server tab
         await mainWindow.webContents.executeJavaScript(`
           (() => {
             const settingsBtn = document.querySelector('button[title*="Settings"]');
@@ -835,8 +768,8 @@ app.whenReady().then(() => {
         await mainWindow.webContents.executeJavaScript(`
           (() => {
             const btns = Array.from(document.querySelectorAll('button'));
-            const aiTabBtn = btns.find(el => el.textContent && el.textContent.includes('AI & Models'));
-            if (aiTabBtn) aiTabBtn.click();
+            const mcpTabBtn = btns.find(el => el.textContent && el.textContent.includes('MCP Server'));
+            if (mcpTabBtn) mcpTabBtn.click();
           })()
         `);
         await sleep(500);
@@ -857,7 +790,12 @@ app.whenReady().then(() => {
   });
 });
 
+app.on('before-quit', () => {
+  void mcpServer?.stop();
+});
+
 app.on('window-all-closed', () => {
+  void mcpServer?.stop();
   if (process.platform !== 'darwin') {
     app.quit();
   }
