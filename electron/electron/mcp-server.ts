@@ -16,7 +16,7 @@ import {
 } from './mcp-tools';
 
 const SERVER_NAME = 'mario';
-const SERVER_VERSION = '2.0.1';
+const SERVER_VERSION = '2.1.0';
 const BIND_HOST = '127.0.0.1';
 const DEFAULT_PROTOCOL_VERSION = '2025-03-26';
 const SUPPORTED_PROTOCOL_VERSIONS = new Set([

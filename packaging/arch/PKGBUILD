@@ -1,11 +1,11 @@
 # Maintainer: Thushara Dulshan <135942637+tdulshan3@users.noreply.github.com>
 pkgname=mario
-pkgver=2.0.1
+pkgver=2.1.0
 pkgrel=1
 pkgdesc="Mario — an Electron + React macOS 27 desktop notes & MCP server app with local-first Drive sync"
 arch=('x86_64')
 url="https://github.com/tdulshan3/mario"
-license=('custom')
+license=('MIT')
 depends=(
   'electron44'
   'xdg-utils'
@@ -49,5 +49,7 @@ package() {
       "${pkgdir}/usr/share/icons/hicolor/256x256/apps/${pkgname}.png"
   fi
 
-  install -Dm0644 /dev/null "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+  if [ -f "${srcdir}/bundle/LICENSE" ]; then
+    install -Dm0644 "${srcdir}/bundle/LICENSE" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+  fi
 }

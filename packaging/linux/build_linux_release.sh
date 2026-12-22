@@ -114,6 +114,7 @@ log "Packing $PORT.tar.gz"
 mkdir -p "$WORK/$PORT"
 cp -a "$APP/." "$WORK/$PORT/"
 cp "$ICON" "$WORK/$PORT/mario.png"
+[ -f "$REPO_ROOT/LICENSE" ] && cp "$REPO_ROOT/LICENSE" "$WORK/$PORT/LICENSE"
 desktop_entry mario > "$WORK/$PORT/mario.desktop"
 cat > "$WORK/$PORT/README.txt" <<EOF
 Mario ${PKGVER} for Linux (x86-64), with Electron ${ELECTRON_VERSION} included.
@@ -151,12 +152,13 @@ DEB="mario_${PKGVER}-${PKGREL}_amd64.deb"
 log "Building $DEB"
 D="$WORK/deb"
 mkdir -p "$D/data/opt/mario" "$D/data/usr/bin" "$D/data/usr/share/applications" \
-         "$D/data/usr/share/icons/hicolor/256x256/apps" "$D/control"
+         "$D/data/usr/share/icons/hicolor/256x256/apps" "$D/data/usr/share/doc/mario" "$D/control"
 cp -a "$APP/." "$D/data/opt/mario/"
 chmod 4755 "$D/data/opt/mario/chrome-sandbox"
 ln -s /opt/mario/mario "$D/data/usr/bin/mario"
 desktop_entry /opt/mario/mario > "$D/data/usr/share/applications/mario.desktop"
 cp "$ICON" "$D/data/usr/share/icons/hicolor/256x256/apps/mario.png"
+[ -f "$REPO_ROOT/LICENSE" ] && cp "$REPO_ROOT/LICENSE" "$D/data/usr/share/doc/mario/copyright"
 INSTALLED_KB="$(du -sk "$D/data" | cut -f1)"
 cat > "$D/control/control" <<EOF
 Package: mario
@@ -169,10 +171,10 @@ Installed-Size: ${INSTALLED_KB}
 Depends: libgtk-3-0 | libgtk-3-0t64, libnss3, libgbm1, libasound2 | libasound2t64, libxss1, libxtst6, libsecret-1-0, xdg-utils
 Recommends: libsecret-tools
 Homepage: https://github.com/tdulshan3/mario
-Description: Notes with an AI assistant and Google Drive sync
+Description: Notes with a local MCP server and Google Drive sync
  Mario is a notebook app in the style of macOS: notebooks, sections and
- pages with Markdown, math, tables and code, an AI panel that asks, quizzes,
- checks writing and edits the page, and local-first sync to Google Drive.
+ pages with Markdown, math, tables and code, a local Streamable HTTP MCP
+ server for external AI agents, and local-first sync to Google Drive.
 EOF
 cat > "$D/control/postinst" <<'EOF'
 #!/bin/sh

@@ -1,6 +1,7 @@
 {
   "name": "mario",
-  "version": "2.0.1",
+  "version": "2.1.0",
+  "license": "MIT",
   "description": "Mario — your notes, your world (Electron + macOS 27 UI)",
   "main": "dist-electron/main.cjs",
   "private": true,

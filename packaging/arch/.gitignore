@@ -4,6 +4,7 @@ src/
 
 # Build artifacts
 *.pkg.tar.zst
+*.pkg.tar.zst.sha256
 *.pkg.tar.zst.sig
 mario-*-x86_64.tar.gz
 

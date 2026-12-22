@@ -554,7 +554,10 @@ export function SettingsWindow({
                 <Form>
                   <FormSection title="Mario Note App (Electron)">
                     <FormRow label="Version">
-                      <FormValue>2.0.1 (Electron + macOS 27 UI)</FormValue>
+                      <FormValue>2.1.0 (Electron + macOS 27 UI)</FormValue>
+                    </FormRow>
+                    <FormRow label="License">
+                      <FormValue>MIT</FormValue>
                     </FormRow>
                     <FormRow label="Data Directory">
                       <FormValue>

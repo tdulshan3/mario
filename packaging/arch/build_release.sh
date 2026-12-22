@@ -73,6 +73,7 @@ cp -a "$ELECTRON_DIR/package.json" "$BUNDLE_DIR/"
 cp -a "$ELECTRON_DIR/dist" "$BUNDLE_DIR/"
 cp -a "$ELECTRON_DIR/dist-electron" "$BUNDLE_DIR/"
 cp -a "$ELECTRON_DIR/public" "$BUNDLE_DIR/"
+[ -f "$REPO_ROOT/LICENSE" ] && cp -a "$REPO_ROOT/LICENSE" "$BUNDLE_DIR/"
 
 TARBALL="$SCRIPT_DIR/mario-${PKGVER}-x86_64.tar.gz"
 log "Packing $TARBALL"
