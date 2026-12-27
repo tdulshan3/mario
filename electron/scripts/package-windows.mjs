@@ -147,6 +147,15 @@ if (cachedPackager) {
 fs.copyFileSync(icoPath, path.join(bundleDir, 'mario.ico'));
 fs.copyFileSync(icoPath, path.join(bundleDir, 'resources', 'mario.ico'));
 
+const repoLicense = path.join(repoRoot, 'LICENSE');
+if (fs.existsSync(repoLicense)) {
+  const bundledElectronLicense = path.join(bundleDir, 'LICENSE');
+  if (fs.existsSync(bundledElectronLicense)) {
+    fs.renameSync(bundledElectronLicense, path.join(bundleDir, 'LICENSE.electron.txt'));
+  }
+  fs.copyFileSync(repoLicense, bundledElectronLicense);
+}
+
 const zipPath = path.join(artifactsDir, `Mario-${version}-windows-x64.zip`);
 if (fs.existsSync(zipPath)) fs.unlinkSync(zipPath);
 console.log(`==> Creating portable archive ${zipPath}`);

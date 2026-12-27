@@ -1,8 +1,22 @@
+declare namespace Electron {
+  export interface NativeImage {
+    isEmpty(): boolean;
+    resize(opts: { width: number; height: number }): NativeImage;
+  }
+}
+
+declare namespace NodeJS {
+  interface Process {
+    resourcesPath?: string;
+  }
+}
+
 declare module 'electron' {
   export interface BrowserWindow {
     show(): void;
     focus(): void;
     destroy(): void;
+    setIcon(icon: Electron.NativeImage | string): void;
     isDestroyed(): boolean;
     loadURL(url: string): Promise<void>;
     loadFile(filePath: string): Promise<void>;
@@ -34,6 +48,7 @@ declare module 'electron' {
     quit(): void;
     setName(name: string): void;
     setDesktopName?(desktopName: string): void;
+    setAppUserModelId(id: string): void;
   };
 
   export const ipcMain: {
@@ -76,9 +91,8 @@ declare module 'electron' {
   };
 
   export const nativeImage: {
-    createFromPath(path: string): {
-      resize(opts: { width: number; height: number }): unknown;
-    };
+    createFromPath(path: string): Electron.NativeImage;
+    createFromBuffer(buffer: Buffer): Electron.NativeImage;
   };
 
   export class Tray {
